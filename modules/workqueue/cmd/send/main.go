@@ -9,12 +9,12 @@ import (
 	"context"
 	"crypto/rand"
 	"flag"
+	"log"
 	"math/big"
 	"net/url"
 	"os"
 	"os/signal"
 	"runtime"
-	"syscall"
 
 	delegate "chainguard.dev/go-grpc-kit/pkg/options"
 	"github.com/chainguard-dev/clog"
@@ -26,7 +26,7 @@ import (
 )
 
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
 	httpTarget := flag.String("target", "", "The target to send work to.")
@@ -36,20 +36,21 @@ func main() {
 
 	uri, err := url.Parse(*httpTarget)
 	if err != nil {
-		clog.FatalContextf(ctx, "failed to parse URI: %v", err)
+		log.Panicf("failed to parse URI: %v", err)
 	}
 	target, opts := delegate.GRPCOptions(*uri)
 
 	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
-		clog.FatalContextf(ctx, "failed to connect to the server: %v", err)
+		log.Panicf("failed to connect to the server: %v", err)
 	}
 	defer conn.Close()
 	client := workqueue.NewWorkqueueServiceClient(conn)
 
 	eg := errgroup.Group{}
 	eg.SetLimit(5 * runtime.GOMAXPROCS(0))
-	for i := range *requests {
+	for i := 0; i < *requests; i++ {
+		i := i
 		eg.Go(func() error {
 			bi, err := rand.Int(rand.Reader, big.NewInt(*rng))
 			if err != nil {
@@ -61,6 +62,6 @@ func main() {
 		})
 	}
 	if err := eg.Wait(); err != nil {
-		clog.FatalContextf(ctx, "failed to send all requests: %v", err)
+		log.Panicf("failed to send all requests: %v", err)
 	}
 }

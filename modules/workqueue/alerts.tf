@@ -1,65 +1,33 @@
-locals {
-  // dead_letter_error_log_filter finds the failures behind the dead-lettered
-  // keys. The reconciler is a Cloud Run Service in short mode and a Job in long
-  // mode, and in short mode the dispatcher that parked the key is a third
-  // resource, so match every candidate name against both resource labels.
-  dead_letter_error_log_filter = <<-EOT
-    (resource.labels.service_name="${local.reconciler_service_name}"
-     OR resource.labels.job_name="${local.reconciler_service_name}"
-     OR resource.labels.service_name="${local.dead_letter_alert_service_name}"
-     OR resource.labels.job_name="${local.dead_letter_alert_service_name}")
-    severity>=ERROR
-  EOT
-}
-
 resource "google_monitoring_alert_policy" "dead_letter_queue" {
-  count = coalesce(local.max_retry, 0) > 0 && local.enable_dead_letter_alerting && local.workqueue_enabled ? 1 : 0
+  count = var.max-retry > 0 && var.enable_dead_letter_alerting ? 1 : 0
 
-  project      = local.project_id
-  display_name = "Workqueue dead-lettered keys ${local.name}"
+  project      = var.project_id
+  display_name = "Workqueue dead-lettered keys ${var.name}"
   combiner     = "OR"
   severity     = "ERROR"
 
-  # auto_close is the all-clear for the long-mode dispatcher, which publishes
-  # the gauge only while it has a backlog to report, and then only every
-  # reportEvery (see dispatcher-job's scrapeSignal): a drained queue goes
-  # silent, and this is what closes the incident. Measured in prod, the incident
-  # closes 61 minutes after the last sample — the timer runs from that sample,
-  # with none of the grace the missing-data docs suggest. So this must stay
-  # comfortably above dispatcher-job's reportEvery, or a healthy queue with a
-  # standing backlog will flap.
   alert_strategy {
     auto_close = "3600s"
   }
 
   conditions {
-    display_name = "Workqueue dead-letter queue ${local.name}"
+    display_name = "Workqueue dead-letter queue ${var.name}"
 
     condition_threshold {
       comparison      = "COMPARISON_GT"
-      threshold_value = local.dead_letter_alert_threshold
-      duration        = local.dead_letter_alert_duration
+      threshold_value = 1
+      duration        = "0s"
 
       filter = <<EOT
         resource.type = "prometheus_target"
         AND metric.type = "prometheus.googleapis.com/workqueue_dead_lettered_keys/gauge"
-        AND metric.label."service_name" = "${local.dead_letter_alert_service_name}"
+        AND metric.label."service_name" = "${var.name}-dsp"
       EOT
 
-      # The dead-lettered-keys gauge is a global property of the workqueue (one
-      # shared bucket), but every dispatcher instance/revision publishes its own
-      # copy under a distinct instance/revision label. REDUCE_NONE would evaluate
-      # each of those as a separate time series and therefore a separate incident,
-      # so every rollout or autoscale event closes the old series ("returned to
-      # normal") and opens a fresh one — a stuck DLQ then flaps open/closed
-      # indefinitely. Collapse all series for the dispatcher into one by taking the
-      # max across them, grouped by service_name, so there is exactly one incident
-      # per workqueue regardless of how many instances/revisions report.
       aggregations {
         alignment_period     = "60s"
-        cross_series_reducer = "REDUCE_MAX"
+        cross_series_reducer = "REDUCE_NONE"
         per_series_aligner   = "ALIGN_MAX"
-        group_by_fields      = ["metric.label.service_name"]
       }
 
       trigger {
@@ -69,42 +37,9 @@ resource "google_monitoring_alert_policy" "dead_letter_queue" {
   }
 
   documentation {
-    subject = "Workqueue ${local.name} has dead-lettered keys"
-
-    content = join("\n\n", compact([
-      var.dead_letter_alert_documentation,
-      <<-EOT
-      The `${local.name}` workqueue is holding more than ${local.dead_letter_alert_threshold} dead-lettered key(s), reported by `${local.dead_letter_alert_service_name}`.
-
-      A key is dead-lettered after `max-retry` failed reconciliations, or at once on a `DeadLetterError`. It waits under the `dead-letter/` prefix of the workqueue bucket and is not retried until someone acts.
-
-      This alert reports a level, not an event. It stays open while keys remain and closes an hour after the last report once they are gone, so the failure may be old.
-
-      ## Troubleshooting
-
-      1. **See what is stuck.** List the bucket's `dead-letter/` prefix (link below). The object name is the key; its `failed-time` metadata records when it was parked.
-      2. **Find out why.** Search the reconciler error logs (link below) for the key. The last failure before it was parked is the one that matters.
-      3. **If the failure was transient** (a capacity blip, an upstream 5xx, a since-fixed dependency), execute the `${module.reenqueue[0].name}` job (link below). It requeues every dead-lettered key that is neither queued nor in progress, with a fresh attempt counter; a key that fails again re-fires this alert.
-      4. **Otherwise fix the reconciler, then reenqueue.** A key that returns after a reenqueue is a bug or a permanently invalid key. Check the reconciler's error classification: a transient failure treated as permanent parks keys a rerun would clear.
-      5. **If the alert flaps** on an unchanged count, do not shorten `auto_close`. See `alert_strategy` in this module's `alerts.tf`.
-      EOT
-    ]))
-
-    links {
-      display_name = "Dead-lettered keys in GCS"
-      url          = "https://console.cloud.google.com/storage/browser/${google_storage_bucket.global-workqueue[0].name}/dead-letter?project=${local.project_id}"
-    }
-
-    links {
-      display_name = "Reconciler error logs"
-      url          = "https://console.cloud.google.com/logs/query;query=${urlencode(local.dead_letter_error_log_filter)}?project=${local.project_id}"
-    }
-
-    links {
-      display_name = "Reenqueue job"
-      url          = "https://console.cloud.google.com/run/jobs/details/${local.reenqueue_region}/${module.reenqueue[0].name}/executions?project=${local.project_id}"
-    }
+    subject = "Workqueue ${var.name} has dead-lettered keys"
+    content = "${var.name}-dsp has dead-lettered keys above threshold. Investigate and drain the dead-letter queue."
   }
 
-  notification_channels = local.notification_channels
+  notification_channels = var.notification_channels
 }

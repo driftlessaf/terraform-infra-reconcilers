@@ -1,27 +1,75 @@
-# Terraform infrastructure reconcilers
+# terraform-infra-reconcilers
 
-This directory contains Terraform modules for deploying reconciliation systems on Google Cloud with [DriftlessAF](https://github.com/driftlessaf/go-driftlessaf).
+Terraform modules for deploying reconcilers using DriftlessAF.
 
-A reconciler receives a key for a resource, reads its current state, compares that state with the desired state, and applies any needed changes. Because the workqueue stores keys, repeated notifications for the same resource can be handled by reconciling its latest state. Reconciler actions should be safe to repeat.
+## Overview
 
-## Choose a module
+This module provides Terraform infrastructure for building reconciliation systems that process work items asynchronously using a distributed workqueue backed by GCS.
 
-The [module catalog](./MODULES.md) lists the available modules and how they fit together. Common starting points include:
+## Modules
 
-| Module | Purpose |
-| --- | --- |
-| [`regional-go-reconciler`](./modules/regional-go-reconciler/) | Deploy a Go reconciler with a workqueue and regional service. |
-| [`github-path-reconciler`](./modules/github-path-reconciler/) | Reconcile repository paths after GitHub events and scheduled resyncs. |
-| [`cloudevents-workqueue`](./modules/cloudevents-workqueue/) | Enqueue work from filtered CloudEvents. |
-| [`workqueue`](./modules/workqueue/) | Deploy queue infrastructure for a separately managed reconciler. |
-| [`dashboard/workqueue`](./modules/dashboard/workqueue/) | Display workqueue metrics in Cloud Monitoring. |
+### workqueue
 
-Start with each module's `variables.tf` and README for its current inputs. For example, `regions` is a map of region names to network and subnet settings in the reconciler and workqueue modules. The GitHub path reconciler configures repositories through its `repos` input.
+Core workqueue infrastructure providing:
+- Multi-regional GCS-backed work queue
+- Dispatcher for processing queued items
+- Receiver for accepting new work items
+- Reenqueue job for handling dead-lettered items
 
-## Workqueue behavior
+### github-path-reconciler
 
-The workqueue receives keys and stores them in Cloud Storage. Dispatchers claim eligible keys and call the reconciler. Failed work can be retried and, after the configured retry limit, moved to the dead letter queue. The `max-retry` input controls that limit; a value of `0` allows unlimited retries.
+Path-based reconciliation triggered by GitHub push events:
+- Push listener that receives GitHub webhook events
+- Resync cron job for periodic reconciliation
+- Pattern-based path matching for selective processing
 
-The standalone `workqueue` module requires `scope = "global"` and stores queue data in a multi-regional Cloud Storage bucket. Set `multi_regional_location` to `US`, `EU`, or `ASIA` as appropriate for the deployment.
+### cloudevents-workqueue
 
-See the [coding agent guidance](./AGENTS.md) and [module catalog](./MODULES.md) before adding a reconciler or changing queue behavior.
+CloudEvents to workqueue bridge:
+- Receives CloudEvents and extracts workqueue keys
+- Queues work items based on event extensions
+
+### regional-go-reconciler
+
+Combines workqueue with regional Go service deployment for complete reconciler infrastructure.
+
+### dashboard/reconciler
+
+Monitoring dashboard for reconciler services.
+
+### dashboard/workqueue
+
+Monitoring dashboard for workqueue metrics.
+
+## Usage
+
+### Terraform Registry
+
+```hcl
+module "workqueue" {
+  source  = "driftlessaf/reconcilers/infra//modules/workqueue"
+  version = "~> 1.0"
+  # ...
+}
+
+module "github-path-reconciler" {
+  source  = "driftlessaf/reconcilers/infra//modules/github-path-reconciler"
+  version = "~> 1.0"
+  # ...
+}
+
+module "cloudevents-workqueue" {
+  source  = "driftlessaf/reconcilers/infra//modules/cloudevents-workqueue"
+  version = "~> 1.0"
+  # ...
+}
+```
+
+## Go Code
+
+The modules include embedded Go code for the reconciler services. The Go code imports from `driftlessaf/go-driftlessaf` for workqueue and githubreconciler packages.
+
+## License
+
+Copyright 2026 Chainguard, Inc.
+SPDX-License-Identifier: Apache-2.0

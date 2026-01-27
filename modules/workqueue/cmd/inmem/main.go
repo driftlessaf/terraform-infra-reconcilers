@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"syscall"
 	"time"
 
 	"chainguard.dev/go-grpc-kit/pkg/duplex"
@@ -20,38 +19,29 @@ import (
 	"github.com/sethvargo/go-envconfig"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"chainguard.dev/driftlessaf/workqueue"
 	"chainguard.dev/driftlessaf/workqueue/dispatcher"
 	"chainguard.dev/driftlessaf/workqueue/inmem"
-	"chainguard.dev/terraform-infra-reconcilers/modules/workqueue/enqueue"
 	"github.com/chainguard-dev/terraform-infra-common/pkg/httpmetrics"
 )
 
-var env = envconfig.MustProcess(context.Background(), &struct {
-	Port        int    `env:"PORT"`                  // required; enforced in main()
-	Concurrency int    `env:"WORKQUEUE_CONCURRENCY"` // required; enforced in main()
-	BatchSize   int    `env:"WORKQUEUE_BATCH_SIZE"`  // required; enforced in main()
-	Target      string `env:"WORKQUEUE_TARGET"`      // required; enforced in main()
-}{})
+type envConfig struct {
+	Port        int    `env:"PORT, required"`
+	Concurrency int    `env:"WORKQUEUE_CONCURRENCY, required"`
+	BatchSize   int    `env:"WORKQUEUE_BATCH_SIZE, required"`
+	Target      string `env:"WORKQUEUE_TARGET, required"`
+}
 
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	if env.Port == 0 {
-		clog.FatalContextf(ctx, "PORT is required")
-	}
-	if env.Concurrency == 0 {
-		clog.FatalContextf(ctx, "WORKQUEUE_CONCURRENCY is required")
-	}
-	if env.BatchSize == 0 {
-		clog.FatalContextf(ctx, "WORKQUEUE_BATCH_SIZE is required")
-	}
-	if env.Target == "" {
-		clog.FatalContextf(ctx, "WORKQUEUE_TARGET is required")
-	}
+	var env envConfig
+	envconfig.MustProcess(ctx, &env)
 
 	go httpmetrics.ServeMetrics()
 
@@ -87,7 +77,7 @@ func main() {
 	})
 
 	eg.Go(func() error {
-		workqueue.RegisterWorkqueueServiceServer(d.Server, enqueue.NewServer(wq))
+		workqueue.RegisterWorkqueueServiceServer(d.Server, &enq{wq: wq})
 		if err := d.ListenAndServe(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
@@ -95,6 +85,25 @@ func main() {
 	})
 
 	if err := eg.Wait(); err != nil {
-		clog.ErrorContextf(ctx, "Error group failed: %v", err)
+		clog.FromContext(ctx).Errorf("Error group failed: %v", err)
 	}
+}
+
+type enq struct {
+	workqueue.UnimplementedWorkqueueServiceServer
+
+	wq workqueue.Interface
+}
+
+func (y *enq) Process(ctx context.Context, req *workqueue.ProcessRequest) (*workqueue.ProcessResponse, error) {
+	if err := y.wq.Queue(ctx, req.Key, workqueue.Options{
+		Priority: req.Priority,
+	}); err != nil {
+		return nil, status.Errorf(codes.Internal, "Queue() = %v", err)
+	}
+	return &workqueue.ProcessResponse{}, nil
+}
+
+func (y *enq) GetKeyState(ctx context.Context, req *workqueue.GetKeyStateRequest) (*workqueue.KeyState, error) {
+	return y.wq.Get(ctx, req.Key)
 }

@@ -1,9 +1,5 @@
-terraform {
-  required_version = ">= 1.9"
-}
-
 module "workqueue-state" {
-  source = "chainguard-dev/common/infra//modules/dashboard/sections/workqueue"
+  source = "../../../../../terraform/public-modules/modules/dashboard/sections/workqueue"
 
   title           = "Workqueue State"
   service_name    = var.name
@@ -12,41 +8,34 @@ module "workqueue-state" {
   shards          = var.shards
   filter          = []
   collapsed       = false
-  version         = "1.115.0"
 }
 
 module "receiver-logs" {
-  source        = "chainguard-dev/common/infra//modules/dashboard/sections/logs"
+  source        = "../../../../../terraform/public-modules/modules/dashboard/sections/logs"
   title         = "Receiver Logs"
   filter        = ["resource.labels.service_name=\"${var.name}-rcv\""]
   cloudrun_type = "service"
-  version       = "1.115.0"
 }
 
 module "dispatcher-logs" {
-  source        = "chainguard-dev/common/infra//modules/dashboard/sections/logs"
+  source        = "../../../../../terraform/public-modules/modules/dashboard/sections/logs"
   title         = "Dispatcher Logs"
   filter        = ["resource.labels.service_name=\"${var.name}-dsp\""]
   cloudrun_type = "service"
-  version       = "1.115.0"
 }
 
 module "alerts" {
   for_each = var.alerts
 
-  source  = "chainguard-dev/common/infra//modules/dashboard/sections/alerts"
-  alert   = each.value
-  title   = "Alert: ${each.key}"
-  version = "1.115.0"
+  source = "../../../../../terraform/public-modules/modules/dashboard/sections/alerts"
+  alert  = each.value
+  title  = "Alert: ${each.key}"
 }
 
-module "width" {
-  source  = "chainguard-dev/common/infra//modules/dashboard/sections/width"
-  version = "1.115.0"
-}
+module "width" { source = "../../../../../terraform/public-modules/modules/dashboard/sections/width" }
 
 module "layout" {
-  source = "chainguard-dev/common/infra//modules/dashboard/sections/layout"
+  source = "../../../../../terraform/public-modules/modules/dashboard/sections/layout"
 
   sections = concat(
     [for x in keys(var.alerts) : module.alerts[x].section],
@@ -56,11 +45,10 @@ module "layout" {
       module.dispatcher-logs.section,
     ]
   )
-  version = "1.115.0"
 }
 
 module "dashboard" {
-  source = "chainguard-dev/common/infra//modules/dashboard"
+  source = "../../../../../terraform/public-modules/modules/dashboard"
 
   object = {
     displayName = "Cloud Workqueue: ${var.name}"
@@ -102,5 +90,4 @@ module "dashboard" {
       tiles   = module.layout.tiles,
     }
   }
-  version = "1.115.0"
 }

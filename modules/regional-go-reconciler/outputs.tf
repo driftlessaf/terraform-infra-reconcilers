@@ -4,97 +4,11 @@ SPDX-License-Identifier: Apache-2.0
 */
 
 output "receiver" {
-  description = "The workqueue receiver object for connecting triggers. When sharded, this is the hyperqueue router."
-  depends_on  = [module.receiver-service, module.workqueue-sharded]
-  value = var.shards > 1 ? module.workqueue-sharded[0].receiver : {
-    name = local.receiver_service_name
-  }
-}
-
-output "dispatch_paused" {
-  description = "Configured pause state for automatic workqueue dispatch. Already-running reconciles and manual invocations can finish."
-  value       = local.dispatcher_paused
-}
-
-output "dispatch_control" {
-  description = "Configured dispatch control; null leaves dispatch ungated."
-  value       = var.dispatch_control
-}
-
-output "dispatch_batch_size" {
-  description = "Resolved per-pass batch size and, in long mode, per-execution concurrency limit."
-  value       = local.dispatcher_batch_size
+  description = "The workqueue receiver object for connecting triggers."
+  value       = var.shards == 1 ? module.workqueue[0].receiver : module.workqueue-sharded[0].receiver
 }
 
 output "reconciler-uris" {
-  description = "The URIs of the reconciler service by region (short mode only)."
-  value       = var.mode == "short" ? module.reconciler[0].uris : {}
-}
-
-output "reconciler_scaling" {
-  description = "Rendered revision and service instance limits by region in short mode; empty in long mode."
-  value       = var.mode == "short" ? module.reconciler[0].scaling : {}
-}
-
-output "receiver-uris" {
-  description = "The URIs of the workqueue receiver service by region. When sharded, these are the hyperqueue router's URIs."
-  value = tomap(one(concat(
-    module.receiver-service[*].uris,
-    module.workqueue-sharded[*].uris,
-  )))
-}
-
-output "bucket" {
-  description = "The name of the GCS bucket backing the workqueue (null when sharded; each shard manages its own bucket)."
-  value       = var.shards > 1 ? null : google_storage_bucket.global-workqueue[0].name
-}
-
-output "access_policy" {
-  description = "Receiver access policy and dispatcher and reenqueue invocation grants for the inline workqueue. Null when sharded. Excludes inherited and out-of-band IAM grants."
-  value = local.workqueue_enabled ? {
-    receiver = module.receiver-service[0].access_policy
-    dispatcher = {
-      for region, authorization in module.dispatcher-calls-target : region => authorization.invocation_grant
-    }
-    reenqueue = module.reenqueue[0].invocation_grants
-  } : null
-}
-
-// Shaped for the workqueue module's reconciler-service input, so a caller
-// attaching a second workqueue to this reconciler -- a priority lane, say --
-// can order its roles/run.invoker grant after the service exists by passing
-// this through, rather than by writing depends_on = [module.<this>].
-//
-// The distinction is the point. depends_on against a module makes every
-// resource in the caller's queue depend on every resource in this one, and
-// apply records that breadth in each resource's state dependencies, where it
-// outlives the config that wrote it; a later plan with a destroy on one side
-// and a replacement on the other turns those recorded edges into a graph
-// cycle. The value below carries a narrow edge instead: in short mode
-// local.reconciler_service_name is read off module.reconciler's output rather
-// than rebuilt as a string, for exactly this reason.
-//
-// In long mode the reconciler is a Job rather than a Service, the name is a
-// literal with no edge behind it, and there is no service to grant on. A
-// caller attaching a workqueue there is already past what this can order.
-output "reconciler-service" {
-  description = "The reconciler that workqueue dispatchers deliver to, shaped for the workqueue module's reconciler-service input. In short mode the value depends on the reconciler Cloud Run service; in long mode the reconciler is a Job and the name is a literal."
-  value = {
-    name = local.reconciler_service_name
-  }
-}
-
-output "runtime_tag_bindings" {
-  description = "Cloud Run tag bindings for the reconciler and inline workqueue runtimes, keyed by role then region/tag key."
-  value = {
-    reconciler = var.mode == "short" ? module.reconciler[0].tag_bindings : module.reconciler-job[0].tag_bindings
-    receiver   = merge(module.receiver-service[*].tag_bindings...)
-    dispatcher = merge(module.dispatcher-service[*].tag_bindings...)
-    reenqueue  = merge(module.reenqueue[*].tag_bindings...)
-  }
-}
-
-output "reconciler_invocation_grants" {
-  description = "In long mode, the run.invoker binding on the reconciler Cloud Run Job, keyed by region: its invoker service account plus reconciler_invokers. Empty in short mode."
-  value       = var.mode == "long" ? module.reconciler-job[0].invocation_grants : {}
+  description = "The URIs of the reconciler service by region."
+  value       = module.reconciler.uris
 }

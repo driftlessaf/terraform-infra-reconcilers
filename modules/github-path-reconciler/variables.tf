@@ -21,38 +21,10 @@ variable "regions" {
   }))
 }
 
-variable "mode" {
-  description = "Reconciler mode. \"short\" (default) runs a long-lived Cloud Run service for the dispatcher. \"long\" runs a Cloud Run Job per cron tick, suitable for reconciliations that exceed Cloud Run's request timeout."
-  type        = string
-  default     = "short"
-  validation {
-    condition     = contains(["short", "long"], var.mode)
-    error_message = "mode must be \"short\" or \"long\""
-  }
-}
-
-variable "job_timeout" {
-  description = "Maximum time allowed for a single long-mode job execution (e.g. \"3600s\"). Only used when mode is \"long\"."
-  type        = string
-  default     = "3600s"
-}
-
-variable "schedule" {
-  description = "Long mode only: the unix-cron schedule on which the reconciler job starts an execution in each region. See regional-go-reconciler's schedule for the supported grammar and tradeoff."
-  type        = string
-  default     = "* * * * *"
-}
-
-variable "claim_window" {
-  description = "Long mode only: how long after it starts a job execution keeps claiming keys into its free slots (every claim_poll, while it still has work in flight) instead of claiming once at startup. \"0s\" keeps the single pass at startup. Leave room within job_timeout for a key claimed at the end of the window to finish."
-  type        = string
-  default     = "0s"
-}
-
 variable "max-retry" {
-  description = "The maximum number of times a task will be retried before being moved to the dead-letter queue. Set to 0 for unlimited retries. Defaults to null so the inner workqueue module's default applies."
+  description = "The maximum number of times a task will be retried before being moved to the dead-letter queue. Set to 0 for unlimited retries."
   type        = number
-  default     = null
+  default     = 100
 }
 
 variable "enable_dead_letter_alerting" {
@@ -61,27 +33,10 @@ variable "enable_dead_letter_alerting" {
   default     = true
 }
 
-variable "dead_letter_alert_threshold" {
-  description = "Number of dead-lettered keys above which the alert fires."
-  type        = number
-  default     = 1
-}
-
 variable "concurrent-work" {
   description = "The amount of concurrent work to dispatch at a given time."
   type        = number
   default     = 20
-}
-
-variable "regional-concurrent-work" {
-  description = "Optional cap on concurrent work in each dispatcher region. Defaults to ceil(concurrent-work / number of regions) when unset. Must be a positive integer when set. The global concurrent-work cap also applies."
-  type        = number
-  default     = null
-
-  validation {
-    condition     = var.regional-concurrent-work == null ? true : var.regional-concurrent-work > 0 && floor(var.regional-concurrent-work) == var.regional-concurrent-work
-    error_message = "regional-concurrent-work must be a positive integer when set."
-  }
 }
 
 variable "batch-size" {
@@ -122,103 +77,11 @@ variable "deletion_protection" {
   default     = true
 }
 
-variable "raw_containers" {
-  description = "Additional prebuilt containers for the reconciler service in short mode only; keys must not collide with containers. Uses regional-go-service's raw_containers schema. Images are neither built nor signed by this module; pin trusted images by digest. Sidecars must leave ports empty. The service renderer supports args, resources, env, regional-env, regional-cpu-idle and volume_mounts for sidecars, but does not apply command, startup_probe or liveness_probe, or configure startup dependencies."
-  type = map(object({
-    image   = string
-    command = optional(list(string), [])
-    args    = optional(list(string), [])
-    ports = optional(list(object({
-      name           = optional(string, "http1")
-      container_port = number
-    })), [])
-    resources = optional(
-      object(
-        {
-          limits = optional(object(
-            {
-              cpu    = string
-              memory = string
-            }
-          ), null)
-          cpu_idle          = optional(bool)
-          startup_cpu_boost = optional(bool, true)
-        }
-      ),
-      {}
-    )
-    env = optional(list(object({
-      name  = string
-      value = optional(string)
-      value_source = optional(object({
-        secret_key_ref = object({
-          secret  = string
-          version = string
-        })
-      }), null)
-    })), [])
-    regional-env = optional(list(object({
-      name  = string
-      value = map(string)
-    })), [])
-    regional-cpu-idle = optional(map(bool), {})
-    volume_mounts = optional(list(object({
-      name       = string
-      mount_path = string
-    })), [])
-    startup_probe = optional(object({
-      initial_delay_seconds = optional(number)
-      // GCP Terraform provider defaults differ from Cloud Run defaults.
-      // See https://cloud.google.com/run/docs/configuring/healthchecks#tcp-startup-probe
-      period_seconds    = optional(number, 240)
-      timeout_seconds   = optional(number, 240)
-      failure_threshold = optional(number, 1)
-      http_get = optional(object({
-        path = string
-        port = optional(number)
-      }), null)
-      tcp_socket = optional(object({
-        port = optional(number)
-      }), null)
-      grpc = optional(object({
-        service = optional(string)
-        port    = optional(number)
-      }), null)
-    }))
-    liveness_probe = optional(object({
-      initial_delay_seconds = optional(number)
-      // GCP Terraform provider defaults differ from Cloud Run defaults.
-      // See https://cloud.google.com/run/docs/configuring/healthchecks#tcp-startup-probe
-      period_seconds    = optional(number, 240)
-      timeout_seconds   = optional(number, 240)
-      failure_threshold = optional(number, 1)
-      http_get = optional(object({
-        path = string
-        port = optional(number)
-      }), null)
-      tcp_socket = optional(object({
-        port = optional(number)
-      }), null)
-      grpc = optional(object({
-        service = optional(string)
-        port    = optional(number)
-      }), null)
-    }))
-  }))
-  default  = {}
-  nullable = false
-
-  validation {
-    condition     = var.mode == "short" || length(var.raw_containers) == 0
-    error_message = "raw_containers is supported only in short mode (Cloud Run services); long mode (Cloud Run Jobs) requires raw_containers to be empty."
-  }
-}
-
 variable "containers" {
   description = "The containers to run in the service.  Each container will be run in each region."
   type = map(object({
     source = object({
-      base_image  = optional(string, "cgr.dev/chainguard/git:latest@sha256:3f0d26b94f771fa99a083105ebad14e2386e7860e68d13e5e70ae1fb42629e25")
+      base_image  = optional(string, "cgr.dev/chainguard/static:latest-glibc@sha256:a301031ffd4ed67f35ca7fa6cf3dad9937b5fa47d7493955a18d9b4ca5412d1a")
       working_dir = string
       importpath  = string
       env         = optional(list(string), [])
@@ -366,18 +229,9 @@ variable "enable_profiler" {
 }
 
 variable "otel_resources" {
-  description = "The resource clause for the otel sidecar container. Null inherits the reconciler default."
-  type = object({
-    limits = optional(object(
-      {
-        cpu    = string
-        memory = string
-      }
-    ), null)
-    cpu_idle          = optional(bool)
-    startup_cpu_boost = optional(bool)
-  })
-  default = null
+  description = "Resources to add to the OpenTelemetry resource."
+  type        = map(string)
+  default     = {}
 }
 
 variable "request_timeout_seconds" {
@@ -425,62 +279,33 @@ variable "slo" {
 
 # New variables for github-path-reconciler
 
-variable "repos" {
-  description = "Repositories to watch, each with their own path patterns and resync period."
-  type = list(object({
-    owner         = string
-    repo          = string
-    path_patterns = list(string)
-    # exclude_patterns: optional list of regex patterns (no capture group required).
-    # Anchors ^ and $ are added automatically. A pattern like ".*/testdata/.*" matches
-    # any path containing a testdata/ segment, but NOT a root-level testdata/ path
-    # (e.g. "testdata/fixture.go") since ^ requires a prefix before the first /.
-    # To also exclude root-level testdata, use "(testdata/.*|.*/testdata/.*)".
-    exclude_patterns = optional(list(string), [])
-    # resync_period_hours: how often this repo's matched paths are reconciled
-    # by the resync cron. Must be a positive multiple of resync_floor_hours
-    # and at most 744 (31 days).
-    resync_period_hours = number
-  }))
+variable "path_patterns" {
+  description = "List of regex patterns with one capture group each for matching paths"
+  type        = list(string)
+}
+
+variable "resync_period_hours" {
+  description = "How often to resync all paths (in hours, must be between 1 and 744 (31 days), and a multiple of 24 if greater than 24)"
+  type        = number
   validation {
-    condition     = alltrue([for r in var.repos : r.resync_period_hours >= 1 && r.resync_period_hours <= 744 && r.resync_period_hours % var.resync_floor_hours == 0])
-    error_message = "Each repo's resync_period_hours must be between 1 and 744 and a positive multiple of resync_floor_hours."
+    condition     = var.resync_period_hours >= 1 && var.resync_period_hours <= 744 && (var.resync_period_hours < 24 || var.resync_period_hours % 24 == 0)
+    error_message = "resync_period_hours must be between 1 and 744 hours, and if greater than 24, must be a multiple of 24."
   }
 }
 
-variable "resync_floor_hours" {
-  description = "Cron firing cadence and shard size, in hours. This is the minimum granularity for any per-repo resync_period_hours; all per-repo periods must be a positive multiple of this value."
-  type        = number
-  default     = 1
-  validation {
-    condition     = var.resync_floor_hours >= 1 && var.resync_floor_hours <= 24 && 24 % var.resync_floor_hours == 0
-    error_message = "resync_floor_hours must be between 1 and 24 hours and divide 24 evenly."
-  }
+variable "github_owner" {
+  description = "GitHub organization or user"
+  type        = string
+}
+
+variable "github_repo" {
+  description = "GitHub repository name"
+  type        = string
 }
 
 variable "octo_sts_identity" {
-  description = "Octo STS identity for GitHub authentication. Also used as the config file name."
+  description = "Octo STS identity for GitHub authentication"
   type        = string
-}
-
-variable "github_app_id" {
-  description = "GitHub App ID. When non-zero, the push listener and resync cron authenticate using the app instead of Octo STS."
-  type        = number
-  default     = 0
-  validation {
-    condition     = length(var.repos) > 0 || var.github_app_id != 0
-    error_message = "At least one of repos (non-empty) or github_app_id must be specified."
-  }
-}
-
-variable "github_app_key" {
-  description = "Key URI for the GitHub App private key (e.g. gcpkms://...). Required when github_app_id is non-zero."
-  type        = string
-  default     = ""
-  validation {
-    condition     = var.github_app_id == 0 || var.github_app_key != ""
-    error_message = "github_app_key must be set when github_app_id is non-zero."
-  }
 }
 
 variable "primary-region" {
@@ -488,94 +313,13 @@ variable "primary-region" {
   type        = string
 }
 
-variable "enable_push_listener" {
-  description = "Whether to reconcile matched paths as soon as a push changes them. When false, the push listener receives no push events and only the resync cron enqueues paths."
-  type        = bool
-  default     = true
-}
-
-variable "push_listener_trace_sampling_rate" {
-  description = "Fraction of push listener traces to export to Cloud Trace. Null uses the listener's default."
-  type        = number
-  default     = null
-
-  validation {
-    condition     = var.push_listener_trace_sampling_rate == null ? true : var.push_listener_trace_sampling_rate >= 0 && var.push_listener_trace_sampling_rate <= 1
-    error_message = "The push listener trace sampling rate must be between 0 and 1."
-  }
-}
-
 variable "paused" {
-  description = "Stops resync and push intake. Workqueue dispatch is controlled separately by dispatch_paused."
+  description = "Whether to pause both the cron service and push listener"
   type        = bool
   default     = false
-}
-
-variable "dispatch_paused" {
-  description = "Controls automatic workqueue dispatch and dead-letter reenqueue. Null preserves existing scheduling behavior; true pauses and false explicitly resumes."
-  type        = bool
-  default     = null
 }
 
 variable "broker" {
   description = "A map from each of the input region names to the name of the Broker topic in that region."
   type        = map(string)
-}
-
-variable "fan_in_region" {
-  description = "Optional serving region that receives push events from broker regions without a local listener. Null keeps subscriptions limited to serving regions. Cross-project brokers must grant the deployer pubsub.topics.attachSubscription."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.fan_in_region == null || contains(keys(var.regions), coalesce(var.fan_in_region, "-"))
-    error_message = "fan_in_region must be a key of regions."
-  }
-}
-
-variable "error_event_ingress" {
-  description = "Optional CloudEvents ingress for emitting reconciler error events. Set to null to disable."
-  type = object({
-    name = string
-  })
-  default = null
-}
-
-variable "trace_event_ingress" {
-  description = "Optional CloudEvents broker for agent-trace emission, forwarded to the underlying reconciler. When set, the reconciler is authorized to publish to the named broker and EVENT_INGRESS_URI is populated on the reconciler containers. Set to null to disable."
-  type = object({
-    name = string
-  })
-  default = null
-}
-
-variable "launch_stage" {
-  description = "The launch stage of the Cloud Run service (e.g. BETA to leverage features like disk volumes)."
-  type        = string
-  default     = "GA"
-}
-variable "observability_role" {
-  type        = string
-  default     = null
-  description = "Fully-qualified id of a single role (e.g. from the observability-role module) to grant the service account in place of the three built-in observability roles (monitoring.metricWriter, cloudtrace.agent, cloudprofiler.agent). Collapsing to one role keeps large projects under the 1,500-member IAM policy limit."
-
-  validation {
-    condition     = var.observability_role == null || can(regex("^(projects|organizations)/[^/]+/roles/[^/]+$", var.observability_role))
-    error_message = "observability_role must be a fully-qualified role id: projects/{project}/roles/{role_id} or organizations/{org}/roles/{role_id}."
-  }
-}
-
-variable "resource_manager_tags" {
-  description = "Resource Manager tags to bind to this module's taggable resources, as tagKeys/<id> => tagValues/<id>."
-  type        = map(string)
-  default     = {}
-  nullable    = false
-
-  validation {
-    condition = alltrue([
-      for key, value in var.resource_manager_tags :
-      can(regex("^tagKeys/[0-9]+$", key)) && can(regex("^tagValues/[0-9]+$", value))
-    ])
-    error_message = "resource_manager_tags keys must be tagKeys/<numeric-id> and values must be tagValues/<numeric-id>."
-  }
 }

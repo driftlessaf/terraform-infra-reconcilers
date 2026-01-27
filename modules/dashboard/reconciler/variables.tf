@@ -29,7 +29,7 @@ variable "workqueue_name" {
 variable "max_retry" {
   description = "The maximum number of retry attempts for workqueue tasks"
   type        = number
-  default     = 20
+  default     = 100
 }
 
 variable "concurrent_work" {
@@ -44,41 +44,27 @@ variable "shards" {
   default     = 1
 }
 
-variable "workqueue_latency_titles" {
-  description = "Optional titles for the workqueue processing and scheduled-wait latency charts."
-  type = object({
-    process = optional(string, "Work processing latency (p99)")
-    wait    = optional(string, "Work wait times (p99 by priority)")
-  })
-  default = {}
-}
-
 // Section visibility
 variable "sections" {
   description = "Configure visibility of optional dashboard sections"
   type = object({
     github = optional(bool, false)
     agents = optional(bool, false)
-    // microvm, unlike the others, is a namespace string rather than a bool:
-    // set it to the GKE namespace this reconciler's microvm agent pods run in
-    // to add the control-plane (scoped by service_name) and agent-pod (scoped
-    // to that namespace) sections. The empty string adds the control-plane
-    // section alone, for a reconciler whose guests run on shared node pods
-    // that no namespace of its own holds. Null omits both.
-    microvm = optional(string, null)
   })
   default = {}
 }
 
-// An alert chart references a policy, it does not create one: the caller owns
-// the google_monitoring_alert_policy, and the description and troubleshooting
-// steps its documentation has to carry. The map key titles the chart.
-//
-// Same shape as the sibling dashboard/service and dashboard/workqueue modules.
+// Alert configuration
 variable "alerts" {
-  description = "A mapping from alerting policy names to the alert ids to add to the dashboard"
-  type        = map(string)
-  default     = {}
+  description = "Map of alert names to alert configurations"
+  type = map(object({
+    displayName         = string
+    documentation       = string
+    userLabels          = map(string)
+    project             = string
+    notificationChannel = string
+  }))
+  default = {}
 }
 
 variable "notification_channels" {
@@ -87,30 +73,8 @@ variable "notification_channels" {
   default     = []
 }
 
-variable "mode" {
-  description = "Reconciler mode: \"short\" (Cloud Run Service) or \"long\" (Cloud Run Job per cron tick)"
-  type        = string
-  default     = "short"
-  validation {
-    condition     = contains(["short", "long"], var.mode)
-    error_message = "mode must be \"short\" or \"long\""
-  }
-}
-
 variable "labels" {
   description = "Additional labels to add to the dashboard"
   type        = map(string)
   default     = {}
-}
-
-variable "service_sections" {
-  description = "Service-specific dashboard sections (outputs of dashboard/sections/* modules) appended to the layout before the resources section"
-  type        = list(any)
-  default     = []
-}
-
-variable "service_sections_first" {
-  description = "Place service-specific sections before the generic workqueue and reconciler sections."
-  type        = bool
-  default     = false
 }
