@@ -205,6 +205,10 @@ module "change-trigger-calls-dispatcher" {
 resource "google_pubsub_subscription" "global-this" {
   for_each = var.regions
 
+  // Ensure Pub/Sub can mint OIDC tokens for the change-trigger SA before
+  // creating the push subscription that depends on it.
+  depends_on = [google_service_account_iam_binding.allow-pubsub-to-mint-tokens]
+
   name   = "${var.name}-global-${each.key}"
   topic  = google_pubsub_topic.global-object-change-notifications[each.key].id
   labels = merge({ "service" : "workqueue-dispatcher" }, local.merged_labels)
