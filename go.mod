@@ -4,7 +4,7 @@ go 1.25.7
 
 require (
 	chainguard.dev/driftlessaf v0.0.0-20260127033538-1be87f1b1ce2
-	chainguard.dev/go-grpc-kit v0.17.16
+	chainguard.dev/go-grpc-kit v0.17.17
 	cloud.google.com/go/storage v1.59.1
 	github.com/chainguard-dev/clog v1.8.0
 	github.com/chainguard-dev/terraform-infra-common v0.10.2
@@ -91,7 +91,7 @@ require (
 	golang.org/x/sys v0.42.0 // indirect
 	golang.org/x/text v0.35.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
-	google.golang.org/api v0.271.0 // indirect
+	google.golang.org/api v0.272.0 // indirect
 	google.golang.org/genproto v0.0.0-20260217215200-42d3e9bedb6d // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260311181403-84a4fc48630c // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260311181403-84a4fc48630c // indirect
