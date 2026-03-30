@@ -27,11 +27,9 @@ module "cron" {
   paused          = var.paused
 
   env = {
-    GITHUB_OWNER      = var.github_owner
-    GITHUB_REPO       = var.github_repo
     OCTO_STS_IDENTITY = var.octo_sts_identity
     WORKQUEUE_ADDR    = module.authorize-receiver-per-region[var.primary-region].uri
-    PATH_PATTERNS     = jsonencode(var.path_patterns)
+    REPOS_CONFIG      = jsonencode(var.repos)
     PERIOD_MINUTES    = tostring(local.period_minutes)
   }
 
