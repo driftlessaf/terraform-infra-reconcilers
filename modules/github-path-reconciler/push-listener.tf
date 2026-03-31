@@ -21,13 +21,21 @@ module "push-listener" {
       ports = [{
         container_port = 8080
       }]
-      env = [{
+      env = concat([{
         name  = "REPOS_CONFIG"
         value = jsonencode(var.repos)
         }, {
         name  = "OCTO_IDENTITY"
         value = var.octo_sts_identity
-      }]
+        }],
+        var.github_app_id != 0 ? [{
+          name  = "GITHUB_APP_ID"
+          value = tostring(var.github_app_id)
+          }, {
+          name  = "GITHUB_APP_KEY"
+          value = var.github_app_key
+        }] : []
+      )
       regional-env = [{
         name  = "WORKQUEUE_ADDR"
         value = { for region, auth in module.authorize-receiver-per-region : region => auth.uri }
