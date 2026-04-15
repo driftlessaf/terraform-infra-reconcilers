@@ -34,13 +34,13 @@ module "dispatcher-calls-target" {
 
 // Authorize the dispatcher service account to call the error event broker.
 module "dispatcher-calls-error-broker" {
-  for_each = var.error_event_broker
+  for_each = var.error_event_ingress != null ? var.regions : {}
 
   source = "../../../../public/terraform-infra-common/modules/authorize-private-service"
 
   project_id = var.project_id
   region     = each.key
-  name       = each.value
+  name       = var.error_event_ingress.name
 
   service-account = google_service_account.dispatcher.email
 }
@@ -104,9 +104,9 @@ module "dispatcher-service" {
           name  = "WORKQUEUE_TARGET"
           value = { for k, v in module.dispatcher-calls-target : k => v.uri }
         },
-        ], length(var.error_event_broker) > 0 ? [
+        ], var.error_event_ingress != null ? [
         {
-          name  = "ERROR_EVENT_BROKER_URL"
+          name  = "ERROR_EVENT_INGRESS_URI"
           value = { for k, v in module.dispatcher-calls-error-broker : k => v.uri }
         },
       ] : [])

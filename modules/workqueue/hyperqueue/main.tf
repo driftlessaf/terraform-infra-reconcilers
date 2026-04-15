@@ -53,7 +53,7 @@ module "workqueue" {
   labels                  = var.labels
   multi_regional_location = var.multi_regional_location
 
-  error_event_broker = var.error_event_broker
+  error_event_ingress = var.error_event_ingress
 }
 
 # Service account for hyperqueue router
