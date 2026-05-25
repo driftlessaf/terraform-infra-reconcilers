@@ -10,8 +10,10 @@ terraform {
   }
 }
 
-// Stand up the reconciler service
+// Stand up the reconciler service (short mode only).
+// In long mode the reconciler runs as a sidecar in a Cloud Run Job instead.
 module "reconciler" {
+  count  = var.mode == "short" ? 1 : 0
   source = "../../../../public/terraform-infra-common/modules/regional-go-service"
 
   project_id = var.project_id

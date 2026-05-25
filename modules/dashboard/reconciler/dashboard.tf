@@ -14,6 +14,7 @@ module "workqueue-state" {
 
   title           = "Workqueue State"
   service_name    = local.workqueue_name
+  dispatcher_name = var.mode == "long" ? local.service_name : ""
   max_retry       = var.max_retry
   concurrent_work = var.concurrent_work
   shards          = var.shards
@@ -33,8 +34,8 @@ module "errgrp" {
 module "reconciler-logs" {
   source        = "../../../../../public/terraform-infra-common/modules/dashboard/sections/logs"
   title         = "Reconciler Logs"
-  filter        = ["resource.labels.service_name=\"${local.service_name}\""]
-  cloudrun_type = "service"
+  filter        = [var.mode == "long" ? "resource.labels.job_name=\"${local.service_name}\"" : "resource.labels.service_name=\"${local.service_name}\""]
+  cloudrun_type = var.mode == "long" ? "job" : "service"
 }
 
 module "http" {
@@ -70,7 +71,7 @@ module "resources" {
   title                 = "Reconciler Resources"
   filter                = []
   cloudrun_name         = local.service_name
-  cloudrun_type         = "service"
+  cloudrun_type         = var.mode == "long" ? "job" : "service"
   notification_channels = var.notification_channels
 }
 
@@ -92,9 +93,9 @@ module "layout" {
       module.workqueue-state.section,
       module.errgrp.section,
       module.reconciler-logs.section,
-      module.http.section,
-      module.grpc.section,
     ],
+    var.mode == "short" ? [module.http.section] : [],
+    [module.grpc.section],
     var.sections.github ? [module.github.section] : [],
     var.sections.agents ? [module.agents.section] : [],
     [module.resources.section],
@@ -110,7 +111,14 @@ module "dashboard" {
       "service" : ""
       "reconciler" : ""
     }, var.labels)
-    dashboardFilters = [
+    dashboardFilters = var.mode == "long" ? [
+      {
+        # Cloud Run Jobs use job_name as the resource label
+        filterType  = "RESOURCE_LABEL"
+        stringValue = local.service_name
+        labelKey    = "job_name"
+      },
+      ] : [
       {
         # for GCP Cloud Run built-in metrics
         filterType  = "RESOURCE_LABEL"
