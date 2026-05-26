@@ -26,6 +26,8 @@ module "reconciler" {
   regional-volumes            = var.regional-volumes
   enable_profiler             = var.enable_profiler
   otel_resources              = var.otel_resources
+  mode                        = var.mode
+  job_timeout                 = var.job_timeout
   request_timeout_seconds     = var.request_timeout_seconds
   execution_environment       = var.execution_environment
   launch_stage                = var.launch_stage
