@@ -45,6 +45,9 @@ module "subscriber" {
         }, {
         name  = "PRIORITY"
         value = tostring(var.priority)
+        }, {
+        name  = "DELAY_SECONDS"
+        value = tostring(var.delay_seconds)
       }]
       regional-env = [
         {
