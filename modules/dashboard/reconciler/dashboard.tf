@@ -66,6 +66,18 @@ module "agents" {
   ]
 }
 
+// When var.sections.microvm is set to a namespace, surface two collapsible groups: the
+// control-plane metrics this reconciler's microvm.Manager records (scoped by
+// service_name) and the agent-pod metrics scoped to that namespace.
+module "microvm" {
+  count  = var.sections.microvm != null ? 1 : 0
+  source = "../../../../../public/terraform-infra-common/modules/dashboard/sections/microvm"
+  filter = [
+    "metric.label.\"service_name\"=\"${local.service_name}\""
+  ]
+  namespace = var.sections.microvm
+}
+
 module "resources" {
   source                = "../../../../../public/terraform-infra-common/modules/dashboard/sections/resources"
   title                 = "Reconciler Resources"
@@ -98,6 +110,7 @@ module "layout" {
     [module.grpc.section],
     var.sections.github ? [module.github.section] : [],
     var.sections.agents ? [module.agents.section] : [],
+    var.sections.microvm != null ? module.microvm[0].sections : [],
     [module.resources.section],
   )
 }
