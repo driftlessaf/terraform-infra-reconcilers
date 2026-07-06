@@ -25,7 +25,7 @@ module "reconciler" {
   deletion_protection = var.deletion_protection
 
   service_account = var.service_account
-  containers      = var.containers
+  containers      = local.containers_plus_trace_env
 
   labels           = merge({ "service" : "${var.name}-rec" }, var.labels)
   team             = var.team

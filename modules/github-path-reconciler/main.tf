@@ -35,6 +35,7 @@ module "reconciler" {
   workqueue_cpu_idle          = var.workqueue_cpu_idle
   slo                         = var.slo
   error_event_ingress         = var.error_event_ingress
+  trace_event_ingress         = var.trace_event_ingress
 }
 
 # Authorize the service account to call the receiver in each region

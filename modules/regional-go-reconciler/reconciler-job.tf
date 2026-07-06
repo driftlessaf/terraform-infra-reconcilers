@@ -49,7 +49,7 @@ module "reconciler-job" {
     // with typed startup_probe/liveness_probe objects that are incompatible with
     // regional-go-cron's optional(any). Both are nulled out — Cloud Run Jobs don't
     // support probes. cpu_idle and startup_cpu_boost are silently ignored by jobs.
-    { for k, v in var.containers : k => {
+    { for k, v in local.containers_plus_trace_env : k => {
       source            = v.source
       command           = v.command
       args              = v.args
