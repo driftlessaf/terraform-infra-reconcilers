@@ -41,6 +41,10 @@ module "reenqueue" {
   paused   = true
   schedule = "0 0 * * *" # Placeholder, never runs when paused
 
+  # Additional IAM members allowed to execute the job (beyond the job's own
+  # invoker SA), so operators can manually requeue dead-lettered items.
+  invokers = local.reenqueue_invokers
+
   env = {
     "WORKQUEUE_MODE"        = "gcs"
     "WORKQUEUE_BUCKET"      = google_storage_bucket.global-workqueue.name
