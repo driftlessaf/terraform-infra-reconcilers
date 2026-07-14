@@ -3,8 +3,9 @@
 // user reconciler containers run as sidecars on localhost:8081.
 
 module "reconciler-job" {
-  count  = var.mode == "long" ? 1 : 0
-  source = "../../../../public/terraform-infra-common/modules/regional-go-cron"
+  count              = var.mode == "long" ? 1 : 0
+  source             = "../../../../public/terraform-infra-common/modules/regional-go-cron"
+  observability_role = var.observability_role
 
   project_id      = var.project_id
   name            = "${var.name}-rec"

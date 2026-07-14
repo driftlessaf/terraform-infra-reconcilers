@@ -17,7 +17,8 @@ resource "google_service_account" "subscriber" {
 
 // Deploy the subscriber service
 module "subscriber" {
-  source = "../../../../public/terraform-infra-common/modules/regional-go-service"
+  source             = "../../../../public/terraform-infra-common/modules/regional-go-service"
+  observability_role = var.observability_role
 
   project_id = var.project_id
   name       = var.name

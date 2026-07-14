@@ -4,7 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 */
 
 module "push-listener" {
-  source = "../../../../public/terraform-infra-common/modules/regional-go-service"
+  source             = "../../../../public/terraform-infra-common/modules/regional-go-service"
+  observability_role = var.observability_role
 
   name       = "${var.name}-push"
   project_id = var.project_id

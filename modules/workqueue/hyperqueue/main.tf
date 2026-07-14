@@ -77,13 +77,14 @@ module "hyperqueue-calls-receiver" {
 
 # Hyperqueue service using regional-go-service
 module "hyperqueue-service" {
-  source     = "../../../../../public/terraform-infra-common/modules/regional-go-service"
-  project_id = var.project_id
-  name       = "${var.name}-hq"
-  regions    = var.regions
-  labels     = merge({ "service" : "workqueue-hyperqueue" }, var.labels)
-  team       = var.team
-  product    = var.product
+  source             = "../../../../../public/terraform-infra-common/modules/regional-go-service"
+  observability_role = var.observability_role
+  project_id         = var.project_id
+  name               = "${var.name}-hq"
+  regions            = var.regions
+  labels             = merge({ "service" : "workqueue-hyperqueue" }, var.labels)
+  team               = var.team
+  product            = var.product
 
   deletion_protection = var.deletion_protection
   service_account     = google_service_account.hyperqueue.email

@@ -4,7 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 */
 
 module "reconciler" {
-  source = "../regional-go-reconciler"
+  source             = "../regional-go-reconciler"
+  observability_role = var.observability_role
 
   project_id                  = var.project_id
   name                        = var.name
