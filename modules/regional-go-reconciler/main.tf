@@ -37,6 +37,11 @@ module "reconciler" {
   enable_profiler  = var.enable_profiler
   otel_resources   = var.otel_resources
 
+  # Reconciler and dispatcher run as the shared var.service_account. When the
+  # caller manages that SA's observability grants itself, suppress the per-service
+  # grants here to avoid overlapping non-authoritative IAM members.
+  enable_observability_iam = var.enable_observability_iam
+
   request_timeout_seconds = var.request_timeout_seconds
   execution_environment   = var.execution_environment
   launch_stage            = var.launch_stage

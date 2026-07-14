@@ -17,6 +17,11 @@ module "dispatcher-service" {
   deletion_protection = local.deletion_protection
 
   service_account = local.dispatcher_sa_email
+
+  # Defer the dispatcher SA's observability grants to the caller when it opts in
+  # (e.g. regional-go-reconciler sharing one SA across reconciler + dispatcher).
+  enable_observability_iam = var.enable_observability_iam
+
   containers = {
     "dispatcher" = {
       source = {

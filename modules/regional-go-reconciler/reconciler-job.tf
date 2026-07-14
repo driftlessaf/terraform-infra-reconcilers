@@ -14,6 +14,11 @@ module "reconciler-job" {
   product         = var.product
   egress          = var.egress
 
+  # Long-mode reconciler also runs as the shared var.service_account; defer its
+  # observability grants to the caller when it opts in, same as the short-mode
+  # reconciler and dispatcher services.
+  enable_observability_iam = var.enable_observability_iam
+
   regions = var.regions
 
   regional-cronspec = { for k in keys(var.regions) : k => {
