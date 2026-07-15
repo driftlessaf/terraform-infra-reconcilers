@@ -1,6 +1,6 @@
 module chainguard.dev/terraform-infra-reconcilers
 
-go 1.26.2
+go 1.26.4
 
 require (
 	chainguard.dev/driftlessaf v0.7.1
