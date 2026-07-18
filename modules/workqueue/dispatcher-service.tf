@@ -42,7 +42,7 @@ module "dispatcher-service" {
       regional-env = concat([
         {
           name  = "WORKQUEUE_BUCKET"
-          value = { for k, v in local.regions : k => google_storage_bucket.global-workqueue.name }
+          value = { for k, v in local.regions : k => google_storage_bucket.global-workqueue[0].name }
         },
         {
           name  = "WORKQUEUE_TARGET"
