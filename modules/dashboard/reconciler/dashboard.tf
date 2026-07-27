@@ -58,6 +58,10 @@ module "github" {
   filter = []
 }
 
+// The agents section's 12 widgets land on a dedicated dashboard
+// (module.agents_dashboard below) rather than the main reconciler dashboard:
+// combined with github they would push a reconciler past Cloud Monitoring's
+// 50-widget-per-dashboard limit. The widgets are scoped by service_name.
 module "agents" {
   source = "../../../../../public/terraform-infra-common/modules/dashboard/sections/agents"
   title  = "Agent Metrics"
@@ -114,7 +118,6 @@ module "layout" {
     var.mode == "short" ? [module.http.section] : [],
     [module.grpc.section],
     var.sections.github ? [module.github.section] : [],
-    var.sections.agents ? [module.agents.section] : [],
     [module.resources.section],
   )
 }
@@ -185,6 +188,59 @@ module "microvm_dashboard" {
     mosaicLayout = {
       columns = module.width.size
       tiles   = module.microvm_layout[0].tiles,
+    }
+  }
+}
+
+// agents observability gets its own dashboard so its 12 widgets don't push a
+// reconciler that also enables github past Cloud Monitoring's 50-widget limit.
+// Unlike microvm, the agents section is scoped by service_name (see
+// module.agents.filter), so this dashboard carries the SAME service_name
+// dashboardFilters as the main reconciler dashboard; without them the agent
+// widgets would not scope to this reconciler.
+module "agents_layout" {
+  count    = var.sections.agents ? 1 : 0
+  source   = "../../../../../public/terraform-infra-common/modules/dashboard/sections/layout"
+  sections = [module.agents.section]
+}
+
+module "agents_dashboard" {
+  count  = var.sections.agents ? 1 : 0
+  source = "../../../../../public/terraform-infra-common/modules/dashboard"
+
+  object = {
+    displayName = "Reconciler agents: ${var.name}"
+    labels = merge({
+      "service" : ""
+      "reconciler" : ""
+      "agents" : ""
+    }, var.labels)
+    dashboardFilters = var.mode == "long" ? [
+      {
+        # Cloud Run Jobs use job_name as the resource label
+        filterType  = "RESOURCE_LABEL"
+        stringValue = local.service_name
+        labelKey    = "job_name"
+      },
+      ] : [
+      {
+        # for GCP Cloud Run built-in metrics
+        filterType  = "RESOURCE_LABEL"
+        stringValue = local.service_name
+        labelKey    = "service_name"
+      },
+      {
+        # for Prometheus user added metrics
+        filterType  = "METRIC_LABEL"
+        stringValue = local.service_name
+        labelKey    = "service_name"
+      },
+    ]
+
+    // https://cloud.google.com/monitoring/api/ref_v3/rest/v1/projects.dashboards#mosaiclayout
+    mosaicLayout = {
+      columns = module.width.size
+      tiles   = module.agents_layout[0].tiles,
     }
   }
 }
