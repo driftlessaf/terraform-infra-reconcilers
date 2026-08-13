@@ -118,6 +118,7 @@ module "layout" {
     var.mode == "short" ? [module.http.section] : [],
     [module.grpc.section],
     var.sections.github ? [module.github.section] : [],
+    var.service_sections,
     [module.resources.section],
   )
 }
