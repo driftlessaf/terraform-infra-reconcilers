@@ -51,6 +51,7 @@ module "push-listener" {
   labels                = var.labels
   product               = var.product
   team                  = var.team
+  resource_manager_tags = var.resource_manager_tags
 }
 
 locals {
@@ -109,6 +110,7 @@ module "push-subscription" {
   team    = var.team
 
   notification_channels = var.notification_channels
+  resource_manager_tags = var.resource_manager_tags
 
   depends_on = [module.push-listener]
 }

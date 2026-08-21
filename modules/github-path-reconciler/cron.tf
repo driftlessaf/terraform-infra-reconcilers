@@ -57,4 +57,5 @@ module "cron" {
   labels                = var.labels
   team                  = var.team
   product               = var.product
+  resource_manager_tags = var.resource_manager_tags
 }

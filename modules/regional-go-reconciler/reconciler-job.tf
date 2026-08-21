@@ -80,4 +80,6 @@ module "reconciler-job" {
   deletion_protection   = var.deletion_protection
   notification_channels = var.notification_channels
   labels                = merge({ "service" : local.reconciler_service_name }, var.labels)
+
+  resource_manager_tags = var.resource_manager_tags
 }

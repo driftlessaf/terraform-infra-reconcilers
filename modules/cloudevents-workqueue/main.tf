@@ -31,6 +31,8 @@ module "subscriber" {
 
   team = var.team
 
+  resource_manager_tags = var.resource_manager_tags
+
   containers = {
     "subscriber" = {
       source = {
@@ -110,6 +112,8 @@ module "trigger" {
   ack_deadline_seconds  = var.ack_deadline_seconds
 
   team = var.team
+
+  resource_manager_tags = var.resource_manager_tags
 
   depends_on = [module.subscriber]
 }

@@ -49,4 +49,6 @@ module "reconciler" {
   slo = var.slo
 
   notification_channels = var.notification_channels
+
+  resource_manager_tags = var.resource_manager_tags
 }

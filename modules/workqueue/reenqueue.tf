@@ -77,4 +77,6 @@ module "reenqueue" {
   product               = local.product
   notification_channels = local.notification_channels
   deletion_protection   = local.deletion_protection
+
+  resource_manager_tags = var.resource_manager_tags
 }
