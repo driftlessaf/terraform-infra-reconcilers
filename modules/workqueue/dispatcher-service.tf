@@ -48,6 +48,12 @@ module "dispatcher-service" {
           name  = "WORKQUEUE_TARGET"
           value = { for k, v in module.dispatcher-calls-target : k => v.uri }
         },
+        {
+          # Recorded on each key this dispatcher claims, so in-progress work
+          # can be attributed to a region.
+          name  = "WORKQUEUE_OWNER"
+          value = { for k, v in local.regions : k => k }
+        },
         ], local.error_event_ingress != null ? [
         {
           name  = "ERROR_EVENT_INGRESS_URI"
