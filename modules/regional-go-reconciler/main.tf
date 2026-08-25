@@ -35,7 +35,7 @@ module "reconciler" {
   volumes          = var.volumes
   regional-volumes = var.regional-volumes
   enable_profiler  = var.enable_profiler
-  otel_resources   = var.otel_resources
+  otel_resources   = local.otel_resources
 
   # Reconciler and dispatcher run as the shared var.service_account. When the
   # caller manages that SA's observability grants itself, suppress the per-service
