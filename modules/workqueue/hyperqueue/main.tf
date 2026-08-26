@@ -17,6 +17,9 @@ locals {
   # Remainder distributed across first N shards (1 extra each)
   remainder = var.concurrent-work - (local.base_concurrency * var.shards)
 
+  base_owner_concurrency = var.owner-concurrent-work != null ? floor(var.owner-concurrent-work / var.shards) : null
+  owner_remainder        = var.owner-concurrent-work != null ? var.owner-concurrent-work - (local.base_owner_concurrency * var.shards) : null
+
   # Flatten (region, shard) pairs for authorize-private-service calls
   auth_pairs = flatten([
     for region in keys(var.regions) : [
@@ -42,6 +45,7 @@ module "workqueue" {
   reconciler-service = var.reconciler-service
   # First `remainder` shards get base+1, rest get base
   concurrent-work             = tonumber(each.key) < local.remainder ? local.base_concurrency + 1 : local.base_concurrency
+  owner-concurrent-work       = var.owner-concurrent-work != null ? (tonumber(each.key) < local.owner_remainder ? local.base_owner_concurrency + 1 : local.base_owner_concurrency) : null
   batch-size                  = var.batch-size
   max-retry                   = var.max-retry
   enable_dead_letter_alerting = var.enable_dead_letter_alerting
