@@ -6,11 +6,19 @@ terraform {
   }
 }
 
+module "subscriber-name" {
+  source = "../../../../public/terraform-infra-common/modules/limited-concat"
+  prefix = var.name
+  suffix = "-sub"
+  // https://cloud.google.com/iam/docs/service-accounts-create
+  limit = 30
+}
+
 // Create a service account for the service
 resource "google_service_account" "subscriber" {
   project = var.project_id
 
-  account_id   = "${var.name}-sub"
+  account_id   = module.subscriber-name.result
   display_name = "CloudEvents to Workqueue Subscriber"
   description  = "Service account for ${var.name} CloudEvents subscriber"
 }
