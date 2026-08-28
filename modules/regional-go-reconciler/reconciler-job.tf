@@ -1,5 +1,5 @@
 locals {
-  long_mode_dispatcher_env = [
+  long_mode_dispatcher_env = var.mode == "long" ? [
     { name = "WORKQUEUE_MODE", value = "gcs" },
     { name = "WORKQUEUE_CONCURRENCY", value = tostring(local.concurrent_work) },
     { name = "WORKQUEUE_OWNER_CONCURRENCY", value = tostring(coalesce(local.regional_concurrent_work, 0)) },
@@ -10,7 +10,7 @@ locals {
     { name = "WORKQUEUE_BUCKET", value = google_storage_bucket.global-workqueue[0].name },
     { name = "WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD", value = var.scheduled_wait_warning_threshold },
     { name = "METRICS_PORT", value = "2113" },
-  ]
+  ] : []
 }
 
 // Long-mode reconciler: a Cloud Run Job that fires once per cron tick.
