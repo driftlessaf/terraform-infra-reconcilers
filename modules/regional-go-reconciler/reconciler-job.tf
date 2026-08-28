@@ -1,3 +1,18 @@
+locals {
+  long_mode_dispatcher_env = [
+    { name = "WORKQUEUE_MODE", value = "gcs" },
+    { name = "WORKQUEUE_CONCURRENCY", value = tostring(local.concurrent_work) },
+    { name = "WORKQUEUE_OWNER_CONCURRENCY", value = tostring(coalesce(local.regional_concurrent_work, 0)) },
+    { name = "WORKQUEUE_MAX_RETRY", value = tostring(local.max_retry) },
+    { name = "WORKQUEUE_BATCH_SIZE", value = tostring(local.dispatcher_batch_size) },
+    { name = "WORKQUEUE_NAME", value = local.name },
+    { name = "WORKQUEUE_TARGET", value = "http://localhost:8081" },
+    { name = "WORKQUEUE_BUCKET", value = google_storage_bucket.global-workqueue[0].name },
+    { name = "WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD", value = var.scheduled_wait_warning_threshold },
+    { name = "METRICS_PORT", value = "2113" },
+  ]
+}
+
 // Long-mode reconciler: a Cloud Run Job that fires once per cron tick.
 // The dispatcher-job container performs a single dispatch iteration and exits;
 // user reconciler containers run as sidecars on localhost:8081.
@@ -39,17 +54,7 @@ module "reconciler-job" {
           importpath  = "chainguard.dev/terraform-infra-reconcilers/modules/workqueue/cmd/dispatcher-job"
         }
         resources = { limits = { cpu = "1", memory = "512Mi" } }
-        env = [
-          { name = "WORKQUEUE_MODE", value = "gcs" },
-          { name = "WORKQUEUE_CONCURRENCY", value = tostring(local.concurrent_work) },
-          { name = "WORKQUEUE_OWNER_CONCURRENCY", value = tostring(coalesce(local.regional_concurrent_work, 0)) },
-          { name = "WORKQUEUE_MAX_RETRY", value = tostring(local.max_retry) },
-          { name = "WORKQUEUE_BATCH_SIZE", value = tostring(local.dispatcher_batch_size) },
-          { name = "WORKQUEUE_NAME", value = local.name },
-          { name = "WORKQUEUE_TARGET", value = "http://localhost:8081" },
-          { name = "WORKQUEUE_BUCKET", value = google_storage_bucket.global-workqueue[0].name },
-          { name = "METRICS_PORT", value = "2113" },
-        ]
+        env       = local.long_mode_dispatcher_env
         regional-env = concat([
           {
             # Recorded on each key this dispatcher claims, so in-progress
