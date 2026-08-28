@@ -82,18 +82,37 @@ module "subscriber-calls-workqueue" {
   service-account = google_service_account.subscriber.email
 }
 
-// Create a subscription to the broker with filters for the specified event types
-// We need a trigger for each region and each filter
-module "trigger" {
-  for_each = {
-    for pair in setproduct(keys(var.regions), range(length(var.filters))) :
-    "${pair[0]}-${pair[1]}" => {
-      region = pair[0]
-      filter = var.filters[pair[1]]
-      index  = pair[1]
-      broker = var.broker[pair[0]]
+locals {
+  // A Pub/Sub filter AND-composes its prefix clauses, so a set of prefixes that
+  // should match as an OR needs one trigger per prefix. Normalize the singular
+  // and plural inputs into one list; `[{}]` keeps the no-prefix case at exactly
+  // one trigger per (region, filter).
+  filter_prefix_sets = length(var.filter_prefixes) > 0 ? var.filter_prefixes : [var.filter_prefix]
+
+  // Prefix is the outer dimension and filter the inner one, so the trigger index
+  // of every existing (region, filter) pair is unchanged when a caller adds a
+  // second prefix. Ordering it the other way would renumber the trailing filters
+  // and destroy/recreate their live subscriptions.
+  trigger_index = {
+    for triple in setproduct(
+      keys(var.regions),
+      range(length(local.filter_prefix_sets)),
+      range(length(var.filters))
+    ) :
+    "${triple[0]}-${triple[1] * length(var.filters) + triple[2]}" => {
+      region = triple[0]
+      filter = var.filters[triple[2]]
+      prefix = local.filter_prefix_sets[triple[1]]
+      index  = triple[1] * length(var.filters) + triple[2]
+      broker = var.broker[triple[0]]
     }
   }
+}
+
+// Create a subscription to the broker with filters for the specified event types
+// We need a trigger for each region, each filter, and each prefix set
+module "trigger" {
+  for_each = local.trigger_index
 
   source = "../../../../public/terraform-infra-common/modules/cloudevent-trigger"
 
@@ -108,7 +127,7 @@ module "trigger" {
 
   // Pass the filter and ensure extension key exists
   filter                = each.value.filter
-  filter_prefix         = var.filter_prefix
+  filter_prefix         = each.value.prefix
   filter_has_attributes = [var.extension_key]
   filter_not            = var.filter_not
 
