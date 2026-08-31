@@ -44,11 +44,12 @@ module "workqueue" {
 
   reconciler-service = var.reconciler-service
   # First `remainder` shards get base+1, rest get base
-  concurrent-work             = tonumber(each.key) < local.remainder ? local.base_concurrency + 1 : local.base_concurrency
-  regional-concurrent-work    = var.regional-concurrent-work != null ? (tonumber(each.key) < local.regional_remainder ? local.base_regional_concurrency + 1 : local.base_regional_concurrency) : null
-  batch-size                  = var.batch-size
-  max-retry                   = var.max-retry
-  enable_dead_letter_alerting = var.enable_dead_letter_alerting
+  concurrent-work                  = tonumber(each.key) < local.remainder ? local.base_concurrency + 1 : local.base_concurrency
+  regional-concurrent-work         = var.regional-concurrent-work != null ? (tonumber(each.key) < local.regional_remainder ? local.base_regional_concurrency + 1 : local.base_regional_concurrency) : null
+  batch-size                       = var.batch-size
+  max-retry                        = var.max-retry
+  scheduled_wait_warning_threshold = var.scheduled_wait_warning_threshold
+  enable_dead_letter_alerting      = var.enable_dead_letter_alerting
 
   team                    = var.team
   product                 = var.product
