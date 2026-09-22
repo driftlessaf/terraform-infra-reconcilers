@@ -26,6 +26,8 @@ module "dispatcher-service" {
   # Give the things in the workqueue a lot of time to process the key.
   request_timeout_seconds = 3600
 
+  regional-connector = var.regional-connector
+
   deletion_protection = local.deletion_protection
 
   service_account = local.dispatcher_sa_email

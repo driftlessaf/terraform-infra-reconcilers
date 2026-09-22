@@ -32,7 +32,8 @@ module "receiver-service" {
 
   deletion_protection = local.deletion_protection
 
-  service_account = google_service_account.receiver[0].email
+  service_account    = google_service_account.receiver[0].email
+  regional-connector = var.regional-connector
   containers = {
     "receiver" = {
       source = {

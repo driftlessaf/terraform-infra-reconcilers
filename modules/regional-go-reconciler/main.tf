@@ -17,11 +17,12 @@ module "reconciler" {
   source             = "../../../../public/terraform-infra-common/modules/regional-go-service"
   observability_role = var.observability_role
 
-  project_id = var.project_id
-  name       = "${var.name}-rec"
-  regions    = var.regions
-  ingress    = "INGRESS_TRAFFIC_INTERNAL_ONLY"
-  egress     = var.egress
+  project_id         = var.project_id
+  name               = "${var.name}-rec"
+  regions            = var.regions
+  ingress            = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  egress             = var.egress
+  regional-connector = var.regional-connector
 
   deletion_protection = var.deletion_protection
 

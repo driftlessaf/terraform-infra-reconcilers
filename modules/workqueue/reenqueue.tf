@@ -64,13 +64,27 @@ module "reenqueue" {
     "WORKQUEUE_CONCURRENCY" = local.concurrent_work
   }
 
-  # VPC access using the reenqueue region's network configuration
-  vpc_access = {
+  # VPC access using the reenqueue region's network configuration, or its
+  # regional-connector entry when one is set (mutually exclusive with
+  # network_interfaces — see the cron module's vpc_access validation).
+  #
+  # This connector-or-network_interfaces ternary is duplicated in
+  # ai-cicd/sandbox/iac/sessions/warmer.tf's warm_sweep module (same shape,
+  # different variable/local names) — no shared module was worth the added
+  # public surface for a 10-line pattern used by exactly two call sites, one
+  # of them private. If this needs a third branch or another caller, revisit
+  # both together rather than letting them drift.
+  vpc_access = lookup(var.regional-connector, local.reenqueue_region, null) != null ? {
+    network_interfaces = []
+    connector          = var.regional-connector[local.reenqueue_region]
+    egress             = "ALL_TRAFFIC" // This should not egress
+    } : {
     network_interfaces = [{
       network    = local.regions[local.reenqueue_region].network
       subnetwork = local.regions[local.reenqueue_region].subnet
     }]
-    egress = "ALL_TRAFFIC" // This should not egress
+    connector = null
+    egress    = "ALL_TRAFFIC" // This should not egress
   }
 
   team                  = local.team
