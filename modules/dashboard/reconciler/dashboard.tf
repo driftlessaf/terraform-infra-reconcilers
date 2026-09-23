@@ -6,6 +6,24 @@ SPDX-License-Identifier: Apache-2.0
 locals {
   service_name   = var.service_name != "" ? var.service_name : "${var.name}-rec"
   workqueue_name = var.workqueue_name != "" ? var.workqueue_name : "${var.name}-wq"
+
+  // Dashboard-wide filters. Cloud Run built-in metrics carry the reconciler's
+  // name as the service_name resource label for a service and job_name for a
+  // job. Prometheus metrics carry it as the service_name metric label in both
+  // modes (the otel sidecar stamps it), and the grpc, github and agents
+  // sections rely on that filter for their scoping.
+  dashboard_filters = [
+    {
+      filterType  = "RESOURCE_LABEL"
+      stringValue = local.service_name
+      labelKey    = var.mode == "long" ? "job_name" : "service_name"
+    },
+    {
+      filterType  = "METRIC_LABEL"
+      stringValue = local.service_name
+      labelKey    = "service_name"
+    },
+  ]
 }
 
 // Workqueue metrics section
@@ -132,27 +150,7 @@ module "dashboard" {
       "service" : ""
       "reconciler" : ""
     }, var.labels)
-    dashboardFilters = var.mode == "long" ? [
-      {
-        # Cloud Run Jobs use job_name as the resource label
-        filterType  = "RESOURCE_LABEL"
-        stringValue = local.service_name
-        labelKey    = "job_name"
-      },
-      ] : [
-      {
-        # for GCP Cloud Run built-in metrics
-        filterType  = "RESOURCE_LABEL"
-        stringValue = local.service_name
-        labelKey    = "service_name"
-      },
-      {
-        # for Prometheus user added metrics
-        filterType  = "METRIC_LABEL"
-        stringValue = local.service_name
-        labelKey    = "service_name"
-      },
-    ]
+    dashboardFilters = local.dashboard_filters
 
     // https://cloud.google.com/monitoring/api/ref_v3/rest/v1/projects.dashboards#mosaiclayout
     mosaicLayout = {
@@ -216,27 +214,7 @@ module "agents_dashboard" {
       "reconciler" : ""
       "agents" : ""
     }, var.labels)
-    dashboardFilters = var.mode == "long" ? [
-      {
-        # Cloud Run Jobs use job_name as the resource label
-        filterType  = "RESOURCE_LABEL"
-        stringValue = local.service_name
-        labelKey    = "job_name"
-      },
-      ] : [
-      {
-        # for GCP Cloud Run built-in metrics
-        filterType  = "RESOURCE_LABEL"
-        stringValue = local.service_name
-        labelKey    = "service_name"
-      },
-      {
-        # for Prometheus user added metrics
-        filterType  = "METRIC_LABEL"
-        stringValue = local.service_name
-        labelKey    = "service_name"
-      },
-    ]
+    dashboardFilters = local.dashboard_filters
 
     // https://cloud.google.com/monitoring/api/ref_v3/rest/v1/projects.dashboards#mosaiclayout
     mosaicLayout = {
