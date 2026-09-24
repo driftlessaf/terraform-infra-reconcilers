@@ -36,6 +36,7 @@ module "workqueue-state" {
   max_retry       = var.max_retry
   concurrent_work = var.concurrent_work
   shards          = var.shards
+  latency_titles  = var.workqueue_latency_titles
   filter          = []
   collapsed       = false
 }
@@ -128,6 +129,7 @@ module "layout" {
   source = "../../../../../public/terraform-infra-common/modules/dashboard/sections/layout"
   sections = concat(
     [for x in keys(var.alerts) : module.alerts[x].section],
+    var.service_sections_first ? var.service_sections : [],
     [
       module.workqueue-state.section,
       module.errgrp.section,
@@ -136,7 +138,7 @@ module "layout" {
     var.mode == "short" ? [module.http.section] : [],
     [module.grpc.section],
     var.sections.github ? [module.github.section] : [],
-    var.service_sections,
+    var.service_sections_first ? [] : var.service_sections,
     [module.resources.section],
   )
 }
