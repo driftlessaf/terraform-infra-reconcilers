@@ -33,6 +33,7 @@ module "subscriber" {
   regions    = var.regions
 
   service_account = google_service_account.subscriber.email
+  scaling         = var.scaling
 
   notification_channels = var.notification_channels
   deletion_protection   = var.deletion_protection
