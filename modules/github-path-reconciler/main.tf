@@ -51,7 +51,7 @@ module "reconciler" {
   error_event_ingress         = var.error_event_ingress
   trace_event_ingress         = var.trace_event_ingress
   resource_manager_tags       = var.resource_manager_tags
-
+  retain_bucket_admin_binding = var.retain_bucket_admin_binding
 }
 
 # Authorize the service account to call the receiver in each region

@@ -3,16 +3,6 @@ Copyright 2026 Chainguard, Inc.
 SPDX-License-Identifier: Apache-2.0
 */
 
-terraform {
-  required_providers {
-    ko     = { source = "ko-build/ko" }
-    cosign = { source = "chainguard-dev/cosign" }
-    # Declare transitive providers so test mocks attach at this module's root.
-    google      = { source = "hashicorp/google" }
-    google-beta = { source = "hashicorp/google-beta" }
-  }
-}
-
 # Regional Go reconciler for processing Linear issues and comments
 module "reconciler" {
   source             = "../regional-go-reconciler"
@@ -28,14 +18,8 @@ module "reconciler" {
   egress          = var.egress
 
   # Workqueue configuration
-  mode            = var.mode
   concurrent-work = var.concurrent-work
   max-retry       = var.max-retry
-
-  # Long mode only: the reconciler runs as a Cloud Run Job per dispatch tick.
-  job_timeout  = var.job_timeout
-  claim_window = var.claim_window
-  claim_poll   = var.claim_poll
 
   # Container configuration
   containers = var.containers
@@ -43,12 +27,12 @@ module "reconciler" {
   request_timeout_seconds = var.request_timeout_seconds
   launch_stage            = var.launch_stage
 
-  notification_channels = var.notification_channels
-  deletion_protection   = var.deletion_protection
-  error_event_ingress   = var.error_event_ingress
-  trace_event_ingress   = var.trace_event_ingress
-  resource_manager_tags = var.resource_manager_tags
-
+  notification_channels       = var.notification_channels
+  deletion_protection         = var.deletion_protection
+  error_event_ingress         = var.error_event_ingress
+  trace_event_ingress         = var.trace_event_ingress
+  resource_manager_tags       = var.resource_manager_tags
+  retain_bucket_admin_binding = var.retain_bucket_admin_binding
 }
 
 # CloudEvents to Workqueue bridge for issue events
@@ -125,7 +109,6 @@ module "dashboard" {
   name            = var.name
   max_retry       = var.max-retry
   concurrent_work = var.concurrent-work
-  mode            = var.mode
 
   sections = {
     agents = true

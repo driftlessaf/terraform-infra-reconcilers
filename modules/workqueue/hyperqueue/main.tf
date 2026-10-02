@@ -51,12 +51,13 @@ module "workqueue" {
   scheduled_wait_warning_threshold = var.scheduled_wait_warning_threshold
   enable_dead_letter_alerting      = var.enable_dead_letter_alerting
 
-  team                    = var.team
-  product                 = var.product
-  deletion_protection     = var.deletion_protection
-  notification_channels   = var.notification_channels
-  labels                  = var.labels
-  multi_regional_location = var.multi_regional_location
+  team                        = var.team
+  product                     = var.product
+  deletion_protection         = var.deletion_protection
+  notification_channels       = var.notification_channels
+  labels                      = var.labels
+  multi_regional_location     = var.multi_regional_location
+  retain_bucket_admin_binding = var.retain_bucket_admin_binding
 
   error_event_ingress = var.error_event_ingress
 
