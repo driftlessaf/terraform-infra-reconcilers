@@ -63,7 +63,6 @@ module "workqueue" {
   notification_channels   = var.notification_channels
   labels                  = var.labels
   multi_regional_location = var.multi_regional_location
-  bucket_location         = var.bucket_location
 
   error_event_ingress = var.error_event_ingress
 
