@@ -23,6 +23,7 @@ locals {
 
   job_cronspec = { for k in keys(var.regions) : k => {
     schedule = var.schedule
+    paused   = var.paused == true
   } }
 
   // Cloud Run Jobs receive empty_dir volumes only, projected from var.volumes.

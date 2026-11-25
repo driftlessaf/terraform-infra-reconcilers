@@ -89,6 +89,7 @@ resource "google_cloud_scheduler_job" "cron" {
   // because otherwise we risk delaying tasks with a NotBefore for up to 30m
   // if the workqueue is otherwise idle.
   schedule         = "* * * * *"
+  paused           = local.dispatcher_paused
   time_zone        = "America/New_York"
   attempt_deadline = "1800s" // The maximum
   region           = each.key

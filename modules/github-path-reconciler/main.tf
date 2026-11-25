@@ -17,6 +17,7 @@ terraform {
 
 module "reconciler" {
   source             = "../regional-go-reconciler"
+  paused             = var.dispatch_paused
   observability_role = var.observability_role
 
   project_id                  = var.project_id
