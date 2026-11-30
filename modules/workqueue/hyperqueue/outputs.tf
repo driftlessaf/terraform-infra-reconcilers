@@ -8,6 +8,11 @@ output "tag_binding_parents" {
   value       = { for k, wq in module.workqueue : k => wq.tag_binding_parents }
 }
 
+output "backoff_floor" {
+  description = "Whether each shard's failed keys keep their backoff and attempt count when enqueued again, keyed by shard."
+  value       = { for k, wq in module.workqueue : k => wq.backoff_floor }
+}
+
 output "receiver" {
   depends_on  = [module.hyperqueue-service]
   description = "The hyperqueue router service (clients queue work here)"

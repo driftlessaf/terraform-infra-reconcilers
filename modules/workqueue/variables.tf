@@ -113,6 +113,13 @@ variable "scheduled_wait_warning_threshold" {
   }
 }
 
+variable "backoff_floor" {
+  description = "Whether a key that failed keeps its backoff and its attempt count when it is enqueued again during that backoff. Off (the default), such an enqueue is new input: it cuts the wait short and starts the attempts again, so a key that is enqueued more often than its backoff lasts does not reach max-retry. On, consecutive failed reconciliations count toward max-retry through such enqueues, and new input for a key in a failure backoff waits for that backoff. It covers a failed reconciliation only: a requeue the reconciler asks for sets the attempts back to 0 and, like an attempt interrupted when the dispatcher stops, waits without this floor, so an enqueue during that wait starts the attempts again."
+  type        = bool
+  nullable    = false
+  default     = false
+}
+
 variable "enable_dead_letter_alerting" {
   description = "Whether to enable alerting for dead-lettered keys."
   type        = bool

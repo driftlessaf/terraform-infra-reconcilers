@@ -17,6 +17,11 @@ output "scheduled_wait_warning_threshold" {
   value       = var.scheduled_wait_warning_threshold
 }
 
+output "backoff_floor" {
+  description = "Whether a failed key keeps its backoff and attempt count when it is enqueued again while it waits."
+  value       = var.backoff_floor
+}
+
 output "tag_binding_parents" {
   description = "The parent of every Pub/Sub tag binding, keyed by binding, region and tag key."
   value = merge(

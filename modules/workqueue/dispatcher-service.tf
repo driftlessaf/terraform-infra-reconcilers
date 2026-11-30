@@ -1,5 +1,5 @@
 locals {
-  short_mode_dispatcher_env = [
+  short_mode_dispatcher_env = concat([
     { name = "WORKQUEUE_MODE", value = "gcs" },
     { name = "WORKQUEUE_CONCURRENCY", value = tostring(local.concurrent_work) },
     { name = "WORKQUEUE_OWNER_CONCURRENCY", value = tostring(coalesce(local.regional_concurrent_work, 0)) },
@@ -9,14 +9,18 @@ locals {
     { name = "WORKQUEUE_BATCH_SIZE", value = tostring(local.dispatcher_batch_size) },
     { name = "WORKQUEUE_NAME", value = local.name },
     { name = "WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD", value = var.scheduled_wait_warning_threshold },
-  ]
+    ], var.backoff_floor ? [
+    // Set only when the option is on. The dispatcher reads an unset variable as
+    // false, so a queue that leaves the option off keeps the environment it had.
+    { name = "WORKQUEUE_BACKOFF_FLOOR", value = "true" },
+  ] : [])
 }
 
 // Stand up the dispatcher service in each of our regions.
 // Not used in long mode, where the dispatcher runs inside a Cloud Run Job.
 module "dispatcher-service" {
   count              = local.dispatcher_service_enabled ? 1 : 0
-  source             = "chainguard-dev/common/infra//modules/regional-go-service"
+  source             = "../../../../public/terraform-infra-common/modules/regional-go-service"
   observability_role = var.observability_role
   project_id         = local.project_id
   name               = local.dispatcher_service_name
@@ -80,5 +84,4 @@ module "dispatcher-service" {
 
   resource_manager_tags = var.resource_manager_tags
   project_number        = var.project_number
-  version               = "1.106.0"
 }
