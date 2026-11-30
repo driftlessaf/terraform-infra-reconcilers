@@ -71,6 +71,33 @@ run "job_receives_disk_empty_dir_and_skips_csi" {
   }
 }
 
+run "job_skips_secret_volumes" {
+  command = plan
+
+  variables {
+    volumes = [
+      {
+        name      = "scratch"
+        empty_dir = {}
+      },
+      {
+        name   = "creds"
+        secret = { secret = "fixture-secret", items = [{ version = "latest", path = "value" }] }
+      },
+    ]
+  }
+
+  assert {
+    condition     = [for v in local.job_volumes : v.name] == ["scratch"]
+    error_message = "the long-mode job must receive the empty_dir volume and skip secret entries"
+  }
+
+  assert {
+    condition     = one([for v in var.volumes : v.secret.secret if v.secret != null]) == "fixture-secret"
+    error_message = "the volumes type must keep the secret attribute; Terraform drops undeclared attributes without an error, leaving the service a volume with no source"
+  }
+}
+
 run "short_mode_projects_no_job_volumes" {
   command = plan
 
