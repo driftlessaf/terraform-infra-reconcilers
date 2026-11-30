@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -100,22 +101,49 @@ func main() {
 	}
 	defer client.Close()
 
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", env.Port))
+	if err != nil {
+		clog.FatalContextf(ctx, "listen: %v", err)
+	}
+	if err := serve(ctx, listener, wq, env.Concurrency, env.BatchSize, env.MaxRetry, dispatcher.ServiceCallback(client),
+		dispatcher.WithOwnerConcurrency(env.OwnerConcurrency),
+		dispatcher.WithCandidateWindowFactor(env.CandidateWindowFactor),
+		dispatcher.WithDispatchPeriod(env.DispatchPeriod),
+		dispatcher.WithErrorIngressURI(ctx, env.ErrorEventIngressURI, env.WorkqueueName),
+	); err != nil {
+		clog.FatalContextf(ctx, "serve: %v", err)
+	}
+}
+
+func serve(ctx context.Context, listener net.Listener, wq workqueue.Interface, concurrency, batchSize, maxRetry int, callback dispatcher.Callback, opts ...dispatcher.Option) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	opts = append(opts, dispatcher.WithShutdownContext(ctx))
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-
-	if err := (&http.Server{
-		Addr: fmt.Sprintf(":%d", env.Port),
-		Handler: gcp.WithCloudTraceContext(dispatcher.Handler(
-			wq, env.Concurrency, env.BatchSize, dispatcher.ServiceCallback(client), env.MaxRetry,
-			dispatcher.WithOwnerConcurrency(env.OwnerConcurrency),
-			dispatcher.WithCandidateWindowFactor(env.CandidateWindowFactor),
-			dispatcher.WithDispatchPeriod(env.DispatchPeriod),
-			dispatcher.WithErrorIngressURI(ctx, env.ErrorEventIngressURI, env.WorkqueueName),
-		)),
+	server := &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		Handler:           gcp.WithCloudTraceContext(dispatcher.Handler(wq, concurrency, batchSize, callback, maxRetry, opts...)),
 		ReadHeaderTimeout: 10 * time.Second,
 		Protocols:         protocols,
-	}).ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		clog.FatalContextf(ctx, "failed to start server: %v", err)
 	}
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		<-ctx.Done()
+		// Leave time for queue cleanup before Cloud Run's termination grace ends.
+		shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		defer stop()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			clog.WarnContextf(ctx, "dispatcher shutdown: %v", err)
+		}
+	}()
+	err := server.Serve(listener)
+	cancel()
+	<-shutdownDone
+	if !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("server: %w", err)
+	}
+	return nil
 }
