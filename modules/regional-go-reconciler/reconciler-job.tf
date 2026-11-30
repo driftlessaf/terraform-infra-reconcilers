@@ -27,8 +27,9 @@ locals {
   } }
 
   // Cloud Run Jobs receive empty_dir volumes only, projected from var.volumes.
-  // csi entries and var.regional-volumes stay service-only: regional-go-cron
-  // has no csi shape, and the job runs the same containers in every region.
+  // csi and secret entries and var.regional-volumes stay service-only:
+  // regional-go-cron has no csi or secret shape, and the job runs the same
+  // containers in every region.
   job_volumes = var.mode == "long" ? [for v in var.volumes : {
     name      = v.name
     empty_dir = v.empty_dir

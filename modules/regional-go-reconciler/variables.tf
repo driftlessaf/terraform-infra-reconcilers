@@ -429,12 +429,19 @@ variable "scaling" {
 }
 
 variable "volumes" {
-  description = "The volumes to attach to the reconciler in both modes: the short-mode service receives every entry, and the long-mode job receives the empty_dir entries only (csi volumes are service-only)."
+  description = "The volumes to attach to the reconciler in both modes: the short-mode service receives every entry, and the long-mode job receives the empty_dir entries only (csi and secret volumes are service-only)."
   type = list(object({
     name = string
     empty_dir = optional(object({
       medium     = optional(string, "MEMORY")
       size_limit = optional(string, "1Gi")
+    }), null)
+    secret = optional(object({
+      secret = string
+      items = list(object({
+        version = string
+        path    = string
+      }))
     }), null)
     csi = optional(object({
       driver = string
