@@ -55,6 +55,7 @@ module "workqueue" {
   batch-size                       = var.batch-size
   max-retry                        = var.max-retry
   scheduled_wait_warning_threshold = var.scheduled_wait_warning_threshold
+  backoff_floor                    = var.backoff_floor
   enable_dead_letter_alerting      = var.enable_dead_letter_alerting
 
   team                    = var.team

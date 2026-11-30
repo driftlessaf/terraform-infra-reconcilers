@@ -83,6 +83,11 @@ type envConfig struct {
 	Target                        string        `env:"WORKQUEUE_TARGET,required"`
 	MaxRetry                      int           `env:"WORKQUEUE_MAX_RETRY,default=0"`
 	ScheduledWaitWarningThreshold time.Duration `env:"WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD,default=0s"`
+	// BackoffFloor keeps a failed key's backoff and attempt count when the
+	// key is enqueued again during that backoff. Off, such an enqueue is new
+	// input: it cuts the wait short and starts the attempts again, so a key
+	// enqueued more often than its backoff lasts does not reach MaxRetry.
+	BackoffFloor bool `env:"WORKQUEUE_BACKOFF_FLOOR,default=false"`
 	// ClaimWindow is how long after startup the job keeps claiming keys
 	// into its free slots, every ClaimPoll (jittered), while it still has
 	// work in flight. Zero makes the single pass at startup the only one.
@@ -174,11 +179,7 @@ func main() {
 		reconcile = withDeadline(reconcile, started.Add(env.JobTimeout-deadlineMargin))
 	}
 	callback := releaseSlot(countCalls(reconcile, &processed), &inUse)
-	opts := []dispatcher.Option{
-		dispatcher.WithOwnerConcurrency(env.OwnerConcurrency),
-		dispatcher.WithCandidateWindowFactor(env.CandidateWindowFactor),
-		dispatcher.WithErrorIngressURI(ctx, env.ErrorEventIngressURI, env.WorkqueueName),
-	}
+	opts := dispatcherOptions(ctx, env)
 	pass := func(ctx context.Context, batch int) dispatcher.Future {
 		return dispatcher.HandleAsync(ctx, claims, env.Concurrency, batch, callback, env.MaxRetry, opts...)
 	}
@@ -514,4 +515,24 @@ func (s *scrapeSignal) await(ctx context.Context, wait, settle time.Duration) {
 	case <-f.C:
 	case <-ctx.Done():
 	}
+}
+
+// dispatcherOptions returns the dispatcher's options as the environment sets
+// them.
+func dispatcherOptions(ctx context.Context, cfg *envConfig) []dispatcher.Option {
+	return []dispatcher.Option{
+		dispatcher.WithOwnerConcurrency(cfg.OwnerConcurrency),
+		dispatcher.WithCandidateWindowFactor(cfg.CandidateWindowFactor),
+		dispatcher.WithErrorIngressURI(ctx, cfg.ErrorEventIngressURI, cfg.WorkqueueName),
+		dispatcher.WithBackoffFloor(backoffFloor(cfg.BackoffFloor)),
+	}
+}
+
+// backoffFloor selects the keys whose failure backoff an enqueue cannot cut
+// short: every key when on, none when off.
+func backoffFloor(on bool) func(string) bool {
+	if !on {
+		return nil
+	}
+	return func(string) bool { return true }
 }

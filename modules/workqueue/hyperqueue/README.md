@@ -76,6 +76,7 @@ No requirements.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_backoff_floor"></a> [backoff\_floor](#input\_backoff\_floor) | Whether a key that failed keeps its backoff and its attempt count when it is enqueued again during that backoff. Off (the default), such an enqueue is new input: it cuts the wait short and starts the attempts again, so a key that is enqueued more often than its backoff lasts does not reach max-retry. On, consecutive failed reconciliations count toward max-retry through such enqueues, and new input for a key in a failure backoff waits for that backoff. It covers a failed reconciliation only: a requeue the reconciler asks for sets the attempts back to 0 and, like an attempt interrupted when the dispatcher stops, waits without this floor, so an enqueue during that wait starts the attempts again. | `bool` | `false` | no |
 | <a name="input_batch-size"></a> [batch-size](#input\_batch-size) | Optional cap on how much work to launch per dispatcher pass. | `number` | `null` | no |
 | <a name="input_bucket_location"></a> [bucket\_location](#input\_bucket\_location) | Optional Cloud Storage location for the workqueue bucket, either a region (for example 'us-central1') or a multi-region ('US', 'EU', 'ASIA'). When null, the bucket uses multi\_regional\_location. WARNING: changing the location of an existing queue replaces the bucket (force\_destroy is true), which discards every queued, in-progress and dead-letter object. Only set it on a new queue or after draining the queue. | `string` | `null` | no |
 | <a name="input_concurrent-work"></a> [concurrent-work](#input\_concurrent-work) | The amount of concurrent work to dispatch at a given time (distributed across shards). | `number` | n/a | yes |
@@ -103,6 +104,7 @@ No requirements.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_backoff_floor"></a> [backoff\_floor](#output\_backoff\_floor) | Whether each shard's failed keys keep their backoff and attempt count when enqueued again, keyed by shard. |
 | <a name="output_receiver"></a> [receiver](#output\_receiver) | The hyperqueue router service (clients queue work here) |
 | <a name="output_tag_binding_parents"></a> [tag\_binding\_parents](#output\_tag\_binding\_parents) | The parent of every shard workqueue Pub/Sub tag binding, keyed by shard. |
 | <a name="output_uris"></a> [uris](#output\_uris) | The URIs of the hyperqueue router service by region. |

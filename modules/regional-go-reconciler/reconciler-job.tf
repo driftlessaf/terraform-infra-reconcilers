@@ -19,7 +19,11 @@ locals {
     // wall-clock marks, which executions on a sparser schedule, starting minutes
     // after their tick, can miss every time. Report from every idle execution.
     { name = "WORKQUEUE_REPORT_EVERY", value = "1m" },
-  ]) : []
+    ], var.backoff_floor ? [
+    // Set only when the option is on. The dispatcher reads an unset variable as
+    // false, so a queue that leaves the option off keeps the environment it had.
+    { name = "WORKQUEUE_BACKOFF_FLOOR", value = "true" },
+  ] : []) : []
 
   job_cronspec = { for k in keys(var.regions) : k => {
     schedule = var.schedule

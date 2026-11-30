@@ -28,7 +28,7 @@ import (
 	"github.com/chainguard-dev/terraform-infra-common/pkg/httpmetrics"
 )
 
-var env = envconfig.MustProcess(context.Background(), &struct {
+type envConfig struct {
 	// Port is required; enforced in main().
 	Port int `env:"PORT"`
 	// Concurrency is required; enforced in main().
@@ -47,6 +47,11 @@ var env = envconfig.MustProcess(context.Background(), &struct {
 	// MaxRetry: 0 means unlimited retries.
 	MaxRetry                      int           `env:"WORKQUEUE_MAX_RETRY,default=0"`
 	ScheduledWaitWarningThreshold time.Duration `env:"WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD,default=0s"`
+	// BackoffFloor keeps a failed key's backoff and attempt count when the
+	// key is enqueued again during that backoff. Off, such an enqueue is new
+	// input: it cuts the wait short and starts the attempts again, so a key
+	// enqueued more often than its backoff lasts does not reach MaxRetry.
+	BackoffFloor bool `env:"WORKQUEUE_BACKOFF_FLOOR,default=false"`
 	// Identity is recorded as the owner of keys this dispatcher claims. The
 	// module sets it to the dispatcher's region.
 	Identity string `env:"WORKQUEUE_OWNER"`
@@ -55,7 +60,9 @@ var env = envconfig.MustProcess(context.Background(), &struct {
 	// When ErrorEventIngressURI is empty, error events are disabled.
 	ErrorEventIngressURI string `env:"ERROR_EVENT_INGRESS_URI"`
 	WorkqueueName        string `env:"WORKQUEUE_NAME"`
-}{})
+}
+
+var env = envconfig.MustProcess(context.Background(), &envConfig{})
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -106,10 +113,7 @@ func main() {
 		clog.FatalContextf(ctx, "listen: %v", err)
 	}
 	if err := serve(ctx, listener, wq, env.Concurrency, env.BatchSize, env.MaxRetry, dispatcher.ServiceCallback(client),
-		dispatcher.WithOwnerConcurrency(env.OwnerConcurrency),
-		dispatcher.WithCandidateWindowFactor(env.CandidateWindowFactor),
-		dispatcher.WithDispatchPeriod(env.DispatchPeriod),
-		dispatcher.WithErrorIngressURI(ctx, env.ErrorEventIngressURI, env.WorkqueueName),
+		dispatcherOptions(ctx, env)...,
 	); err != nil {
 		clog.FatalContextf(ctx, "serve: %v", err)
 	}
@@ -147,4 +151,25 @@ func serve(ctx context.Context, listener net.Listener, wq workqueue.Interface, c
 		return fmt.Errorf("server: %w", err)
 	}
 	return nil
+}
+
+// dispatcherOptions returns the dispatcher's options as the environment sets
+// them.
+func dispatcherOptions(ctx context.Context, cfg *envConfig) []dispatcher.Option {
+	return []dispatcher.Option{
+		dispatcher.WithOwnerConcurrency(cfg.OwnerConcurrency),
+		dispatcher.WithCandidateWindowFactor(cfg.CandidateWindowFactor),
+		dispatcher.WithDispatchPeriod(cfg.DispatchPeriod),
+		dispatcher.WithErrorIngressURI(ctx, cfg.ErrorEventIngressURI, cfg.WorkqueueName),
+		dispatcher.WithBackoffFloor(backoffFloor(cfg.BackoffFloor)),
+	}
+}
+
+// backoffFloor selects the keys whose failure backoff an enqueue cannot cut
+// short: every key when on, none when off.
+func backoffFloor(on bool) func(string) bool {
+	if !on {
+		return nil
+	}
+	return func(string) bool { return true }
 }
