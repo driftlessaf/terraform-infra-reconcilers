@@ -132,6 +132,7 @@ func serve(ctx context.Context, listener net.Listener, wq workqueue.Interface, c
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
+		clog.InfoContext(ctx, "Dispatcher process shutdown started", "context_error", ctx.Err())
 		// Leave time for queue cleanup before Cloud Run's termination grace ends.
 		shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer stop()
