@@ -62,7 +62,9 @@ variable "sections" {
     // microvm, unlike the others, is a namespace string rather than a bool:
     // set it to the GKE namespace this reconciler's microvm agent pods run in
     // to add the control-plane (scoped by service_name) and agent-pod (scoped
-    // to that namespace) sections. Null omits them.
+    // to that namespace) sections. The empty string adds the control-plane
+    // section alone, for a reconciler whose guests run on shared node pods
+    // that no namespace of its own holds. Null omits both.
     microvm = optional(string, null)
   })
   default = {}
