@@ -109,7 +109,8 @@ module "agents" {
 
 // When var.sections.microvm is set to a namespace, build two groups: the
 // control-plane metrics this reconciler's microvm.Manager records (scoped by
-// service_name) and the agent-pod metrics scoped to that namespace. These land
+// service_name) and the agent-pod metrics scoped to that namespace; the empty
+// string builds the control-plane group alone. These land
 // on a dedicated dashboard (module.microvm_dashboard below) rather than the main
 // reconciler dashboard: their 14 widgets would push reconcilers that also enable
 // github+agents past Cloud Monitoring's 50-widget-per-dashboard limit.
@@ -117,7 +118,7 @@ module "microvm" {
   count     = var.sections.microvm != null ? 1 : 0
   source    = "../../../../../public/terraform-infra-common/modules/dashboard/sections/microvm"
   filter    = local.prometheus_filter
-  namespace = var.sections.microvm
+  namespace = var.sections.microvm != "" ? var.sections.microvm : null
   // Expanded by default: the whole dedicated dashboard is about microvm.
   collapsed = false
 }
