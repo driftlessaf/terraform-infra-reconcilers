@@ -49,7 +49,13 @@ variable "fan_in_region" {
 }
 
 variable "paused" {
-  description = "Removes issue/PR intake services, subscriptions and their Pub/Sub backlogs and dead letters, and stops automatic dispatch. Drain or export intake before pausing. Unpausing does not replay discarded or missed events; use a fresh event or explicit enqueue. Workqueue keys remain, and already-running reconciles can finish. Set false explicitly to resume dispatch; removing the setting restores null and can leave the scheduler paused. Null preserves intake and existing scheduling behavior."
+  description = "Removes issue/PR intake services, subscriptions and their Pub/Sub backlogs and dead letters, and stops automatic dispatch. Drain or export intake before pausing. Unpausing does not replay discarded or missed events; use a fresh event or explicit enqueue. Workqueue keys remain, and already-running reconciles can finish. Set false explicitly to resume dispatch unless dispatch_paused is true. When dispatch_paused is null, removing paused restores null and can leave the scheduler paused. Null retains intake; dispatch_paused controls scheduling when set."
+  type        = bool
+  default     = null
+}
+
+variable "dispatch_paused" {
+  description = "Pauses automatic dispatch and dead-letter reenqueue while retaining intake. Null follows paused for compatibility. A full pause always stops dispatch. Already-running reconciles and manual invocations can continue."
   type        = bool
   default     = null
 }

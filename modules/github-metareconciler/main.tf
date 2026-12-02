@@ -46,7 +46,7 @@ module "reconciler" {
 
   # Workqueue configuration
   mode            = var.mode
-  paused          = var.paused
+  paused          = var.paused == true ? true : (var.dispatch_paused == null ? var.paused : var.dispatch_paused)
   concurrent-work = var.concurrent-work
   max-retry       = var.max-retry
   claim_window    = var.claim_window
