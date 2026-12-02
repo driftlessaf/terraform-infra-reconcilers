@@ -21,6 +21,11 @@ output "reconciler-uris" {
   value       = var.mode == "short" ? module.reconciler[0].uris : {}
 }
 
+output "reconciler_scaling" {
+  description = "Rendered revision and service instance limits by region in short mode; empty in long mode."
+  value       = var.mode == "short" ? module.reconciler[0].scaling : {}
+}
+
 output "receiver-uris" {
   description = "The URIs of the workqueue receiver service by region. When sharded, these are the hyperqueue router's URIs."
   value = tomap(one(concat(
