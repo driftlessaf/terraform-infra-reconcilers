@@ -111,3 +111,54 @@ run "paused_retains_no_intake_subscriptions" {
     error_message = "Pause must reach the child workqueue dispatcher as well as issue and PR intake."
   }
 }
+
+run "dispatch_pause_retains_all_intake" {
+  command = plan
+  variables {
+    paused          = false
+    dispatch_paused = true
+    fan_in_region   = "us-central1"
+  }
+  assert {
+    condition = (
+      module.reconciler.dispatch_paused == true &&
+      length(module.cloudevents-issues[0].trigger_targets) == 3 &&
+      length(module.cloudevents-prs[0].trigger_targets) == 15
+    )
+    error_message = "Stopping dispatch must preserve every broker region's intake."
+  }
+}
+
+run "explicit_dispatch_resume" {
+  command = plan
+  variables {
+    dispatch_paused = false
+  }
+  assert {
+    condition     = module.reconciler.dispatch_paused == false
+    error_message = "Resuming must explicitly unpause scheduler management."
+  }
+}
+
+run "legacy_false_still_resumes_dispatch" {
+  command = plan
+  variables {
+    paused = false
+  }
+  assert {
+    condition     = module.reconciler.dispatch_paused == false
+    error_message = "The dispatch-only input's null default must preserve existing paused=false callers."
+  }
+}
+
+run "full_pause_cannot_be_overridden" {
+  command = plan
+  variables {
+    paused          = true
+    dispatch_paused = false
+  }
+  assert {
+    condition     = module.reconciler.dispatch_paused == true && length(module.cloudevents-issues) == 0 && length(module.cloudevents-prs) == 0
+    error_message = "A full pause must stop both intake and dispatch."
+  }
+}
