@@ -294,5 +294,6 @@ configured. Use an image with a suitable entrypoint.
 | <a name="output_reconciler-service"></a> [reconciler-service](#output\_reconciler-service) | The reconciler that workqueue dispatchers deliver to, shaped for the workqueue module's reconciler-service input. In short mode the value depends on the reconciler Cloud Run service; in long mode the reconciler is a Job and the name is a literal. |
 | <a name="output_reconciler-uris"></a> [reconciler-uris](#output\_reconciler-uris) | The URIs of the reconciler service by region (short mode only). |
 | <a name="output_reconciler_invocation_grants"></a> [reconciler\_invocation\_grants](#output\_reconciler\_invocation\_grants) | In long mode, the run.invoker binding on the reconciler Cloud Run Job, keyed by region: its invoker service account plus reconciler\_invokers. Empty in short mode. |
+| <a name="output_reconciler_scaling"></a> [reconciler\_scaling](#output\_reconciler\_scaling) | Rendered revision and service instance limits by region in short mode; empty in long mode. |
 | <a name="output_runtime_tag_bindings"></a> [runtime\_tag\_bindings](#output\_runtime\_tag\_bindings) | Cloud Run tag bindings for the reconciler and inline workqueue runtimes, keyed by role then region/tag key. |
 <!-- END_TF_DOCS -->
