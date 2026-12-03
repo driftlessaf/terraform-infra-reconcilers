@@ -30,6 +30,14 @@ resource "google_storage_bucket_iam_member" "reenqueue-bucket-access" {
   member = "serviceAccount:${google_service_account.reenqueue[0].email}"
 }
 
+locals {
+  reenqueue_env = merge({
+    "WORKQUEUE_MODE"        = "gcs"
+    "WORKQUEUE_BUCKET"      = local.workqueue_enabled ? google_storage_bucket.global-workqueue[0].name : null
+    "WORKQUEUE_CONCURRENCY" = local.concurrent_work
+  }, { for entry in local.dispatch_control_env : entry.name => entry.value })
+}
+
 // The reenqueue cron job (paused by default, for manual invocation)
 module "reenqueue" {
   count  = local.workqueue_enabled ? 1 : 0
@@ -58,11 +66,7 @@ module "reenqueue" {
   # invoker SA), so operators can manually requeue dead-lettered items.
   invokers = local.reenqueue_invokers
 
-  env = {
-    "WORKQUEUE_MODE"        = "gcs"
-    "WORKQUEUE_BUCKET"      = google_storage_bucket.global-workqueue[0].name
-    "WORKQUEUE_CONCURRENCY" = local.concurrent_work
-  }
+  env = local.reenqueue_env
 
   # VPC access using the reenqueue region's network configuration, or its
   # regional-connector entry when one is set (mutually exclusive with

@@ -32,6 +32,7 @@ import (
 	"chainguard.dev/driftlessaf/workqueue"
 	"chainguard.dev/driftlessaf/workqueue/dispatcher"
 	"chainguard.dev/driftlessaf/workqueue/gcs"
+	"chainguard.dev/terraform-infra-reconcilers/modules/workqueue/dispatchcontrol"
 	"github.com/chainguard-dev/terraform-infra-common/pkg/httpmetrics"
 )
 
@@ -74,15 +75,16 @@ const (
 // envConfig is read in main rather than at package scope so that tests of this
 // package's helpers don't have to satisfy the job's required variables.
 type envConfig struct {
-	Concurrency                   int           `env:"WORKQUEUE_CONCURRENCY,required"`
-	OwnerConcurrency              int           `env:"WORKQUEUE_OWNER_CONCURRENCY,default=0"`
-	CandidateWindowFactor         int           `env:"WORKQUEUE_CANDIDATE_WINDOW_FACTOR,default=0"`
-	BatchSize                     int           `env:"WORKQUEUE_BATCH_SIZE,required"`
-	Mode                          string        `env:"WORKQUEUE_MODE,required"`
-	Bucket                        string        `env:"WORKQUEUE_BUCKET"`
-	Target                        string        `env:"WORKQUEUE_TARGET,required"`
-	MaxRetry                      int           `env:"WORKQUEUE_MAX_RETRY,default=0"`
-	ScheduledWaitWarningThreshold time.Duration `env:"WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD,default=0s"`
+	DispatchControl               dispatchcontrol.Config `env:",prefix=WORKQUEUE_DISPATCH_CONTROL_"`
+	Concurrency                   int                    `env:"WORKQUEUE_CONCURRENCY,required"`
+	OwnerConcurrency              int                    `env:"WORKQUEUE_OWNER_CONCURRENCY,default=0"`
+	CandidateWindowFactor         int                    `env:"WORKQUEUE_CANDIDATE_WINDOW_FACTOR,default=0"`
+	BatchSize                     int                    `env:"WORKQUEUE_BATCH_SIZE,required"`
+	Mode                          string                 `env:"WORKQUEUE_MODE,required"`
+	Bucket                        string                 `env:"WORKQUEUE_BUCKET"`
+	Target                        string                 `env:"WORKQUEUE_TARGET,required"`
+	MaxRetry                      int                    `env:"WORKQUEUE_MAX_RETRY,default=0"`
+	ScheduledWaitWarningThreshold time.Duration          `env:"WORKQUEUE_SCHEDULED_WAIT_WARNING_THRESHOLD,default=0s"`
 	// BackoffFloor keeps a failed key's backoff and attempt count when the
 	// key is enqueued again during that backoff. Off, such an enqueue is new
 	// input: it cuts the wait short and starts the attempts again, so a key
@@ -151,12 +153,18 @@ func main() {
 	prometheus.MustRegister(scraped)
 	go httpmetrics.ServeMetrics()
 
+	var gate dispatcher.PassGate
 	var wq workqueue.Interface
 	switch env.Mode {
 	case "gcs":
 		cl, err := storage.NewClient(ctx)
 		if err != nil {
 			clog.FatalContextf(ctx, "Failed to create storage client: %v", err)
+		}
+		defer cl.Close()
+		gate, err = env.DispatchControl.New(cl, env.Bucket)
+		if err != nil {
+			clog.FatalContextf(ctx, "configure dispatch control: %v", err)
 		}
 		wq = gcs.NewWorkQueue(cl.Bucket(env.Bucket), env.Concurrency,
 			gcs.WithIdentity(env.Identity),
@@ -180,6 +188,7 @@ func main() {
 	}
 	callback := releaseSlot(countCalls(reconcile, &processed), &inUse)
 	opts := dispatcherOptions(ctx, env)
+	opts = append(opts, dispatcher.WithPassGate(gate))
 	pass := func(ctx context.Context, batch int) dispatcher.Future {
 		return dispatcher.HandleAsync(ctx, claims, env.Concurrency, batch, callback, env.MaxRetry, opts...)
 	}

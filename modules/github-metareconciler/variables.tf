@@ -360,3 +360,17 @@ variable "resource_manager_tags" {
     error_message = "resource_manager_tags keys must be tagKeys/<numeric-id> and values must be tagValues/<numeric-id>."
   }
 }
+
+variable "dispatch_control" {
+  description = "Optional schema-1 GCS runtime control for dispatcher passes and dead-letter reenqueue. The module grants dedicated dispatcher and reenqueue identities objectViewer on the control bucket; the caller grants its existing shared dispatcher identity the same read-only access. Null leaves existing behavior unchanged. Shadow observes without holding; enforce refuses off, missing or unreadable records."
+  type = object({
+    bucket = string
+    name   = string
+    mode   = optional(string, "enforce")
+  })
+  default = null
+  validation {
+    condition     = var.dispatch_control == null ? true : (var.dispatch_control.bucket != "" && var.dispatch_control.name != "" && contains(["shadow", "enforce"], var.dispatch_control.mode))
+    error_message = "dispatch_control requires a bucket, name and shadow or enforce mode."
+  }
+}

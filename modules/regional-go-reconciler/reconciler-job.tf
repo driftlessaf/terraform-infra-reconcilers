@@ -23,7 +23,7 @@ locals {
     // Set only when the option is on. The dispatcher reads an unset variable as
     // false, so a queue that leaves the option off keeps the environment it had.
     { name = "WORKQUEUE_BACKOFF_FLOOR", value = "true" },
-  ] : []) : []
+  ] : [], local.dispatch_control_env) : []
 
   job_cronspec = { for k in keys(var.regions) : k => {
     schedule = var.schedule

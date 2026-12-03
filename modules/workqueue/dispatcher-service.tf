@@ -13,7 +13,7 @@ locals {
     // Set only when the option is on. The dispatcher reads an unset variable as
     // false, so a queue that leaves the option off keeps the environment it had.
     { name = "WORKQUEUE_BACKOFF_FLOOR", value = "true" },
-  ] : [])
+  ] : [], local.dispatch_control_env)
 }
 
 // Stand up the dispatcher service in each of our regions.

@@ -13,6 +13,11 @@ output "dispatch_paused" {
   value       = module.reconciler.dispatch_paused
 }
 
+output "dispatch_control" {
+  description = "Dispatch control forwarded to the regional reconciler; null leaves dispatch ungated."
+  value       = module.reconciler.dispatch_control
+}
+
 output "intake_targets" {
   description = "Issue and PR event targets by source region; empty while paused."
   value = {
