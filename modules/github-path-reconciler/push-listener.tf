@@ -23,6 +23,9 @@ module "push-listener" {
         container_port = 8080
       }]
       env = concat([{
+        name  = "PROJECT_ID"
+        value = var.project_id
+        }, {
         name  = "REPOS_CONFIG"
         value = jsonencode(var.repos)
         }, {
