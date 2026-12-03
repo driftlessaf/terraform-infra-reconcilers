@@ -3,11 +3,11 @@ module chainguard.dev/terraform-infra-reconcilers
 go 1.27.0
 
 require (
-	chainguard.dev/driftlessaf v0.7.1
+	chainguard.dev/driftlessaf v0.11.213
 	chainguard.dev/go-grpc-kit v0.21.0
 	cloud.google.com/go/storage v1.69.0
 	github.com/chainguard-dev/clog v1.8.1
-	github.com/chainguard-dev/terraform-infra-common v1.25.0
+	github.com/chainguard-dev/terraform-infra-common v1.110.1
 	github.com/cloudevents/sdk-go/v2 v2.16.2
 	github.com/fsouza/fake-gcs-server v1.56.1
 	github.com/google/go-github/v88 v88.0.0
@@ -22,7 +22,7 @@ require (
 
 require (
 	cel.dev/expr v0.25.2 // indirect
-	chainguard.dev/sdk v0.1.404 // indirect
+	chainguard.dev/sdk v0.5.4 // indirect
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.0 // indirect
@@ -147,9 +147,3 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
-
-replace chainguard.dev/driftlessaf => ../go-driftlessaf
-
-replace chainguard.dev/sdk => ../../public/sdk
-
-replace github.com/chainguard-dev/terraform-infra-common => ../terraform-infra-common
