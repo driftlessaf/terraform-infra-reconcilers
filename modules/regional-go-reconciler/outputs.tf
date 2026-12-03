@@ -16,6 +16,11 @@ output "dispatch_paused" {
   value       = local.dispatcher_paused
 }
 
+output "dispatch_control" {
+  description = "Configured dispatch control; null leaves dispatch ungated."
+  value       = var.dispatch_control
+}
+
 output "reconciler-uris" {
   description = "The URIs of the reconciler service by region (short mode only)."
   value       = var.mode == "short" ? module.reconciler[0].uris : {}

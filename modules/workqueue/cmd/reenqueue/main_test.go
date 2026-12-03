@@ -111,7 +111,7 @@ func TestDrain(t *testing.T) {
 				t.Fatalf("listed as queued: got = %v, want = %v", listed, tc.wantListed)
 			}
 
-			reenqueued, skipped, failed, err := drain(t.Context(), q)
+			reenqueued, skipped, failed, err := drain(t.Context(), q, nil)
 			if err != nil {
 				t.Fatalf("drain: got = %v, want = nil", err)
 			}
@@ -135,7 +135,7 @@ func TestDrainEnumerateError(t *testing.T) {
 	want := errors.New("enumerate failed")
 	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), enumerateErr: want}
 
-	if _, _, _, err := drain(t.Context(), q); !errors.Is(err, want) {
+	if _, _, _, err := drain(t.Context(), q, nil); !errors.Is(err, want) {
 		t.Errorf("drain: got = %v, want = %v", err, want)
 	}
 	if len(q.queued) != 0 {
@@ -204,3 +204,49 @@ func (k deadLetteredKey) Name() string             { return k.name }
 func (k deadLetteredKey) Priority() int64          { return k.priority }
 func (k deadLetteredKey) GetFailedTime() time.Time { return time.Time{} }
 func (k deadLetteredKey) GetAttempts() int         { return 0 }
+
+func TestDrainHeldBeforeQueueAccess(t *testing.T) {
+	a, b, c, err := drain(t.Context(), nil, func(context.Context) (func(error) error, error) { return nil, nil })
+	if err != nil || a != 0 || b != 0 || c != 0 {
+		t.Fatalf("held drain = %d, %d, %d, %v", a, b, c, err)
+	}
+}
+
+func TestDrainReportsAdmittedOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		queueErr     error
+		enumerateErr error
+		wantWrites   int
+	}{
+		{name: "clean drain", wantWrites: 1},
+		{name: "failed queue write", queueErr: errors.New("queue write failed"), wantWrites: 1},
+		{name: "read-only enumeration failure", enumerateErr: errors.New("enumeration failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &deadLetterQueue{
+				Interface:    inmem.NewWorkQueue(10),
+				dead:         []workqueue.DeadLetteredKey{deadLetteredKey{name: "key", priority: 1}},
+				queueErr:     tc.queueErr,
+				enumerateErr: tc.enumerateErr,
+			}
+			completed := 0
+			gate := func(context.Context) (func(error) error, error) {
+				return func(outcome error) error {
+					completed++
+					if (outcome != nil) != (tc.queueErr != nil) {
+						t.Errorf("completion outcome: got = %v, want failure = %v", outcome, tc.queueErr != nil)
+					}
+					return nil
+				}, nil
+			}
+			reenqueued, _, failed, err := drain(t.Context(), q, gate)
+			if !errors.Is(err, tc.enumerateErr) {
+				t.Errorf("drain error: got = %v, want = %v", err, tc.enumerateErr)
+			}
+			if completed != 1 || len(q.queued) != tc.wantWrites || reenqueued+failed != tc.wantWrites {
+				t.Errorf("drain: completions = %d, writes = %d, reenqueued = %d, failed = %d; want one completion and %d write outcomes", completed, len(q.queued), reenqueued, failed, tc.wantWrites)
+			}
+		})
+	}
+}

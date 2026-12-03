@@ -36,6 +36,7 @@ No resources.
 | <a name="input_dead_letter_alert_duration"></a> [dead\_letter\_alert\_duration](#input\_dead\_letter\_alert\_duration) | How long the dead-lettered keys count must stay above the threshold before the alert fires (e.g. '0s', '600s'). | `string` | `"0s"` | no |
 | <a name="input_dead_letter_alert_threshold"></a> [dead\_letter\_alert\_threshold](#input\_dead\_letter\_alert\_threshold) | Number of dead-lettered keys above which the alert fires. | `number` | `1` | no |
 | <a name="input_deletion_protection"></a> [deletion\_protection](#input\_deletion\_protection) | Protect the reconciler and workqueue from deletion. Intake subscriber services are unprotected so paused can remove them; drain or export their Pub/Sub backlogs and dead letters before pausing. | `bool` | `true` | no |
+| <a name="input_dispatch_control"></a> [dispatch\_control](#input\_dispatch\_control) | Optional schema-1 GCS runtime control for dispatcher passes and dead-letter reenqueue. The module grants dedicated dispatcher and reenqueue identities objectViewer on the control bucket; the caller grants its existing shared dispatcher identity the same read-only access. Null leaves existing behavior unchanged. Shadow observes without holding; enforce refuses off, missing or unreadable records. | <pre>object({<br/>    bucket = string<br/>    name   = string<br/>    mode   = optional(string, "enforce")<br/>  })</pre> | `null` | no |
 | <a name="input_dispatch_paused"></a> [dispatch\_paused](#input\_dispatch\_paused) | Pauses automatic dispatch and dead-letter reenqueue while retaining intake. Null follows paused for compatibility. A full pause always stops dispatch. Already-running reconciles and manual invocations can continue. | `bool` | `null` | no |
 | <a name="input_dlq_operators"></a> [dlq\_operators](#input\_dlq\_operators) | IAM members granted roles/storage.objectAdmin on the workqueue bucket for dead-letter queue operations (inspect, drain, purge). Format: "user:email" or "serviceAccount:email". | `list(string)` | `[]` | no |
 | <a name="input_drop_shared_types"></a> [drop\_shared\_types](#input\_drop\_shared\_types) | ce-types whose shared-broker PR-event subscriptions to remove once the broker ingress routes them to their extra\_brokers topics. Only subscriptions filtered on exactly that type are removed. Forwarded to cloudevents-workqueue. | `set(string)` | `[]` | no |
@@ -71,6 +72,7 @@ No resources.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_dispatch_control"></a> [dispatch\_control](#output\_dispatch\_control) | Dispatch control forwarded to the regional reconciler; null leaves dispatch ungated. |
 | <a name="output_dispatch_paused"></a> [dispatch\_paused](#output\_dispatch\_paused) | Configured automatic-dispatch pause; null preserves existing scheduler management. |
 | <a name="output_intake_targets"></a> [intake\_targets](#output\_intake\_targets) | Issue and PR event targets by source region; empty while paused. |
 | <a name="output_receiver"></a> [receiver](#output\_receiver) | The workqueue receiver object for connecting triggers. |

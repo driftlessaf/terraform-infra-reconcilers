@@ -23,7 +23,7 @@ locals {
     // Set only when the option is on. The dispatcher reads an unset variable as
     // false, so a queue that leaves the option off keeps the environment it had.
     { name = "WORKQUEUE_BACKOFF_FLOOR", value = "true" },
-  ] : []) : []
+  ] : [], local.dispatch_control_env) : []
 
   job_cronspec = { for k in keys(var.regions) : k => {
     schedule = var.schedule
@@ -47,7 +47,7 @@ locals {
 
 module "reconciler-job" {
   count              = var.mode == "long" ? 1 : 0
-  source             = "chainguard-dev/common/infra//modules/regional-go-cron"
+  source             = "../../../../public/terraform-infra-common/modules/regional-go-cron"
   observability_role = var.observability_role
 
   project_id = var.project_id
@@ -132,5 +132,4 @@ module "reconciler-job" {
 
   resource_manager_tags = var.resource_manager_tags
   project_number        = var.project_number
-  version               = "1.110.1"
 }
