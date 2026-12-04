@@ -60,6 +60,34 @@ run "default_keeps_regional_subscriptions" {
     condition     = toset(keys(module.push-subscription)) == toset(["fixture/fixture/us-central1"]) && local.push_subscriptions["fixture/fixture/us-central1"].target == "us-central1"
     error_message = "Default callers must retain only their existing regional push subscription."
   }
+
+  assert {
+    condition     = length(local.push_listener_trace_environment) == 0
+    error_message = "A caller that omits the rate must use the listener's default."
+  }
+}
+
+run "push_tracing_uses_configured_sampling_rate" {
+  command = plan
+
+  variables {
+    push_listener_trace_sampling_rate = 1.0
+  }
+
+  assert {
+    condition     = jsonencode(local.push_listener_trace_environment) == jsonencode([{ name = "OTEL_TRACE_SAMPLING_RATE", value = "1" }])
+    error_message = "The push listener must export the configured fraction of its traces."
+  }
+}
+
+run "push_tracing_refuses_invalid_sampling_rate" {
+  command = plan
+
+  variables {
+    push_listener_trace_sampling_rate = 1.5
+  }
+
+  expect_failures = [var.push_listener_trace_sampling_rate]
 }
 
 run "fan_in_subscribes_all_broker_regions" {

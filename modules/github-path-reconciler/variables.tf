@@ -494,6 +494,17 @@ variable "enable_push_listener" {
   default     = true
 }
 
+variable "push_listener_trace_sampling_rate" {
+  description = "Fraction of push listener traces to export to Cloud Trace. Null uses the listener's default."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.push_listener_trace_sampling_rate == null ? true : var.push_listener_trace_sampling_rate >= 0 && var.push_listener_trace_sampling_rate <= 1
+    error_message = "The push listener trace sampling rate must be between 0 and 1."
+  }
+}
+
 variable "paused" {
   description = "Stops resync and push intake. Workqueue dispatch is controlled separately by dispatch_paused."
   type        = bool

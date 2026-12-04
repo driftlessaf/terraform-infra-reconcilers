@@ -23,8 +23,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/sethvargo/go-envconfig"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
@@ -243,7 +243,7 @@ func (h *pushHandler) handlePushEvent(ctx context.Context, event cloudevents.Eve
 	}
 
 	ctx, span := h.tracer.Start(ctx, "github.push", trace.WithSpanKind(trace.SpanKindConsumer),
-		trace.WithAttributes(attribute.String("vcs.repository.name", cfg.Owner+"/"+cfg.Repo)))
+		trace.WithAttributes(semconv.VCSOwnerName(cfg.Owner), semconv.VCSRepositoryName(cfg.Repo)))
 	defer func() {
 		if resultErr != nil {
 			span.SetStatus(codes.Error, "push processing failed")
@@ -252,7 +252,7 @@ func (h *pushHandler) handlePushEvent(ctx context.Context, event cloudevents.Eve
 	}()
 	if len(after) == 40 {
 		if _, err := hex.DecodeString(after); err == nil {
-			span.SetAttributes(attribute.String("vcs.ref.head.revision", after))
+			span.SetAttributes(semconv.VCSRefHeadRevision(after))
 		}
 	}
 	if sc := span.SpanContext(); sc.IsValid() {
