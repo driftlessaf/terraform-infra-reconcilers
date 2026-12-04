@@ -32,6 +32,7 @@ module "push-listener" {
         name  = "OCTO_IDENTITY"
         value = var.octo_sts_identity
         }],
+        local.push_listener_trace_environment,
         var.github_app_id != 0 ? [{
           name  = "GITHUB_APP_ID"
           value = tostring(var.github_app_id)
@@ -58,6 +59,11 @@ module "push-listener" {
 }
 
 locals {
+  push_listener_trace_environment = var.push_listener_trace_sampling_rate == null ? [] : [{
+    name  = "OTEL_TRACE_SAMPLING_RATE"
+    value = tostring(var.push_listener_trace_sampling_rate)
+  }]
+
   # Preserve local delivery where a listener exists; fan in only remote topics.
   push_broker_regions = var.fan_in_region == null ? toset(keys(var.regions)) : setunion(keys(var.regions), keys(var.broker))
   push_target_regions = {
