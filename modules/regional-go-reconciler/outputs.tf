@@ -21,6 +21,11 @@ output "dispatch_control" {
   value       = var.dispatch_control
 }
 
+output "dispatch_batch_size" {
+  description = "Resolved per-pass batch size and, in long mode, per-execution concurrency limit."
+  value       = local.dispatcher_batch_size
+}
+
 output "reconciler-uris" {
   description = "The URIs of the reconciler service by region (short mode only)."
   value       = var.mode == "short" ? module.reconciler[0].uris : {}

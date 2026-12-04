@@ -51,6 +51,11 @@ run "default_retains_issue_and_pr_intake" {
   command = plan
 
   assert {
+    condition     = module.reconciler.dispatch_batch_size == 1
+    error_message = "An omitted batch-size must preserve the regional default."
+  }
+
+  assert {
     condition     = module.reconciler.dispatch_paused == null
     error_message = "Default issue/PR callers must preserve existing dispatcher scheduling behavior."
   }
@@ -161,4 +166,54 @@ run "full_pause_cannot_be_overridden" {
     condition     = module.reconciler.dispatch_paused == true && length(module.cloudevents-issues) == 0 && length(module.cloudevents-prs) == 0
     error_message = "A full pause must stop both intake and dispatch."
   }
+}
+
+run "batch_size_reaches_regional_reconciler" {
+  command = plan
+  variables {
+    mode            = "long"
+    concurrent-work = 24
+    batch-size      = 4
+  }
+  assert {
+    condition     = module.reconciler.dispatch_batch_size == 4
+    error_message = "The per-execution batch must reach the regional reconciler independently of global concurrency."
+  }
+}
+
+run "batch_size_accepts_one" {
+  command = plan
+  variables {
+    batch-size = 1
+  }
+  assert {
+    condition     = module.reconciler.dispatch_batch_size == 1
+    error_message = "A batch of one must be accepted and forwarded."
+  }
+}
+
+run "batch_size_rejects_zero" {
+  command = plan
+  variables {
+    batch-size = 0
+  }
+  expect_failures = [var.batch-size]
+}
+
+run "batch_size_rejects_fraction" {
+  command = plan
+  variables {
+    concurrent-work = 12
+    batch-size      = 2.5
+  }
+  expect_failures = [var.batch-size]
+}
+
+run "batch_size_rejects_above_global_limit" {
+  command = plan
+  variables {
+    concurrent-work = 12
+    batch-size      = 13
+  }
+  expect_failures = [var.batch-size]
 }

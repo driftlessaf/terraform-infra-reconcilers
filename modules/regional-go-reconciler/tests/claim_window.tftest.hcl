@@ -79,3 +79,38 @@ run "zero_claim_poll_is_rejected" {
 
   expect_failures = [var.claim_poll]
 }
+
+run "batch_caps_one_execution_without_lowering_total_capacity" {
+  command = plan
+
+  variables {
+    concurrent-work = 24
+    batch-size      = 4
+  }
+
+  assert {
+    condition = alltrue([
+      one([for e in local.long_mode_dispatcher_env : e.value if e.name == "WORKQUEUE_BATCH_SIZE"]) == "4",
+      one([for e in local.long_mode_dispatcher_env : e.value if e.name == "WORKQUEUE_CONCURRENCY"]) == "24",
+      one([for e in local.long_mode_dispatcher_env : e.value if e.name == "WORKQUEUE_OWNER_CONCURRENCY"]) == "24",
+      output.dispatch_batch_size == 4,
+    ])
+    error_message = "Long-mode jobs must cap each execution at four while retaining twenty-four global and regional slots."
+  }
+}
+
+run "null_batch_retains_regional_default" {
+  command = plan
+
+  variables {
+    concurrent-work = 12
+  }
+
+  assert {
+    condition = alltrue([
+      one([for e in local.long_mode_dispatcher_env : e.value if e.name == "WORKQUEUE_BATCH_SIZE"]) == "12",
+      output.dispatch_batch_size == 12,
+    ])
+    error_message = "An omitted batch-size must preserve the existing regional default."
+  }
+}
