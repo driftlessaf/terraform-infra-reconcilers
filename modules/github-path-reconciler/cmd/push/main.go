@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"os/signal"
@@ -14,12 +15,17 @@ import (
 	"syscall"
 
 	"github.com/chainguard-dev/clog"
+	"github.com/chainguard-dev/clog/gcp"
 	_ "github.com/chainguard-dev/clog/gcp/init"
 	cloudevents "github.com/cloudevents/sdk-go/v2"
 	"github.com/google/go-github/v88/github"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/sethvargo/go-envconfig"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
 
@@ -30,7 +36,8 @@ import (
 )
 
 var env = envconfig.MustProcess(context.Background(), &struct {
-	Port int `env:"PORT,default=8080"`
+	Port    int    `env:"PORT,default=8080"`
+	Project string `env:"PROJECT_ID"`
 
 	// Workqueue configuration
 	WorkqueueAddr string `env:"WORKQUEUE_ADDR"` // required; enforced in main()
@@ -105,6 +112,8 @@ func main() {
 		identity:    env.Identity,
 		wqClient:    wqClient,
 		repoMap:     repoMap,
+		tracer:      otel.Tracer("github-path-reconciler/push"),
+		project:     env.Project,
 	}
 
 	// Set up Cloud Events receiver
@@ -172,9 +181,11 @@ type pushHandler struct {
 	identity    string
 	wqClient    workqueue.Client
 	repoMap     map[string]patterns.RepoConfig
+	tracer      trace.Tracer
+	project     string
 }
 
-func (h *pushHandler) handlePushEvent(ctx context.Context, event cloudevents.Event) error {
+func (h *pushHandler) handlePushEvent(ctx context.Context, event cloudevents.Event) (resultErr error) {
 	clog.InfoContextf(ctx, "Received event: type=%s, source=%s, subject=%s", event.Type(), event.Source(), event.Subject())
 
 	if event.Type() != "dev.chainguard.github.push" {
@@ -228,6 +239,26 @@ func (h *pushHandler) handlePushEvent(ctx context.Context, event cloudevents.Eve
 		if !ok {
 			clog.InfoContextf(ctx, "No config for %s/%s, skipping", owner, repo)
 			return nil
+		}
+	}
+
+	ctx, span := h.tracer.Start(ctx, "github.push", trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(attribute.String("vcs.repository.name", cfg.Owner+"/"+cfg.Repo)))
+	defer func() {
+		if resultErr != nil {
+			span.SetStatus(codes.Error, "push processing failed")
+		}
+		span.End()
+	}()
+	if len(after) == 40 {
+		if _, err := hex.DecodeString(after); err == nil {
+			span.SetAttributes(attribute.String("vcs.ref.head.revision", after))
+		}
+	}
+	if sc := span.SpanContext(); sc.IsValid() {
+		ctx = clog.WithValues(ctx, "logging.googleapis.com/spanId", sc.SpanID().String())
+		if h.project != "" {
+			ctx = gcp.WithTrace(ctx, "projects/"+h.project+"/traces/"+sc.TraceID().String())
 		}
 	}
 
