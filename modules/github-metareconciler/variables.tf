@@ -293,6 +293,17 @@ variable "request_timeout_seconds" {
   default     = 300
 }
 
+variable "batch-size" {
+  description = "Optional limit on work launched by each dispatcher pass. In long mode this caps concurrent reconciles in one Job execution without lowering concurrent-work across executions. Null keeps the regional default."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.batch-size == null ? true : var.batch-size >= 1 && var.batch-size <= var.concurrent-work && floor(var.batch-size) == var.batch-size
+    error_message = "batch-size must be a positive integer no greater than concurrent-work."
+  }
+}
+
 variable "scaling" {
   description = "Scaling configuration for the reconciler service, forwarded to regional-go-reconciler. max_instance_request_concurrency bounds how many reconciles share one instance; set it to 1 for per-key work (clones, builds, agents) too heavy to share. Applies in short mode only: a long-mode reconciler is a Cloud Run Job and has no service to scale."
   type = object({

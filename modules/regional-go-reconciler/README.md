@@ -291,6 +291,7 @@ configured. Use an image with a suitable entrypoint.
 | ---- | ----------- |
 | <a name="output_access_policy"></a> [access\_policy](#output\_access\_policy) | Receiver access policy and dispatcher and reenqueue invocation grants for the inline workqueue. Null when sharded. Excludes inherited and out-of-band IAM grants. |
 | <a name="output_bucket"></a> [bucket](#output\_bucket) | The name of the GCS bucket backing the workqueue (null when sharded; each shard manages its own bucket). |
+| <a name="output_dispatch_batch_size"></a> [dispatch\_batch\_size](#output\_dispatch\_batch\_size) | Resolved per-pass batch size and, in long mode, per-execution concurrency limit. |
 | <a name="output_dispatch_control"></a> [dispatch\_control](#output\_dispatch\_control) | Configured dispatch control; null leaves dispatch ungated. |
 | <a name="output_dispatch_paused"></a> [dispatch\_paused](#output\_dispatch\_paused) | Configured pause state for automatic workqueue dispatch. Already-running reconciles and manual invocations can finish. |
 | <a name="output_receiver"></a> [receiver](#output\_receiver) | The workqueue receiver object for connecting triggers. When sharded, this is the hyperqueue router. |

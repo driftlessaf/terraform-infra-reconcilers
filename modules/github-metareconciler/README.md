@@ -26,6 +26,7 @@ No resources.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_batch-size"></a> [batch-size](#input\_batch-size) | Optional limit on work launched by each dispatcher pass. In long mode this caps concurrent reconciles in one Job execution without lowering concurrent-work across executions. Null keeps the regional default. | `number` | `null` | no |
 | <a name="input_broker"></a> [broker](#input\_broker) | A map from region names to the Pub/Sub topic used as a CloudEvents broker | `map(string)` | n/a | yes |
 | <a name="input_claim_window"></a> [claim\_window](#input\_claim\_window) | Long mode only: how long after it starts a job execution keeps claiming keys into its free slots (every claim\_poll, while it still has work in flight) instead of claiming once at startup. "0s" keeps the single pass at startup. Leave room within job\_timeout for a key claimed at the end of the window to finish. | `string` | `"0s"` | no |
 | <a name="input_concurrent-work"></a> [concurrent-work](#input\_concurrent-work) | The amount of concurrent work to dispatch at a given time. | `number` | `1` | no |
@@ -72,6 +73,7 @@ No resources.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_dispatch_batch_size"></a> [dispatch\_batch\_size](#output\_dispatch\_batch\_size) | Resolved per-pass batch size and, in long mode, per-execution concurrency limit. |
 | <a name="output_dispatch_control"></a> [dispatch\_control](#output\_dispatch\_control) | Dispatch control forwarded to the regional reconciler; null leaves dispatch ungated. |
 | <a name="output_dispatch_paused"></a> [dispatch\_paused](#output\_dispatch\_paused) | Configured automatic-dispatch pause; null preserves existing scheduler management. |
 | <a name="output_intake_targets"></a> [intake\_targets](#output\_intake\_targets) | Issue and PR event targets by source region; empty while paused. |

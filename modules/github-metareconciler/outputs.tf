@@ -18,6 +18,11 @@ output "dispatch_control" {
   value       = module.reconciler.dispatch_control
 }
 
+output "dispatch_batch_size" {
+  description = "Resolved per-pass batch size and, in long mode, per-execution concurrency limit."
+  value       = module.reconciler.dispatch_batch_size
+}
+
 output "intake_targets" {
   description = "Issue and PR event targets by source region; empty while paused."
   value = {
