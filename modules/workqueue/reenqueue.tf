@@ -41,7 +41,7 @@ locals {
 // The reenqueue cron job (paused by default, for manual invocation)
 module "reenqueue" {
   count  = local.workqueue_enabled ? 1 : 0
-  source = "../../../../public/terraform-infra-common/modules/cron"
+  source = "chainguard-dev/common/infra//modules/cron"
 
   project_id         = local.project_id
   observability_role = var.observability_role
@@ -98,4 +98,5 @@ module "reenqueue" {
 
   resource_manager_tags = var.resource_manager_tags
   project_number        = var.project_number
+  version               = "1.114.6"
 }
