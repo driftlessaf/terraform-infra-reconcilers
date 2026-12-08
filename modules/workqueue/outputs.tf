@@ -34,3 +34,13 @@ output "bucket" {
   description = "The name of the GCS bucket backing the workqueue."
   value       = google_storage_bucket.global-workqueue[0].name
 }
+
+output "dead_letter_alert_condition" {
+  description = "The comparison and threshold of the dead-letter alert's condition, or null when the alert is not created."
+  value = one([
+    for p in google_monitoring_alert_policy.dead_letter_queue : {
+      comparison      = p.conditions[0].condition_threshold[0].comparison
+      threshold_value = p.conditions[0].condition_threshold[0].threshold_value
+    }
+  ])
+}

@@ -333,6 +333,7 @@ bucket: a sharded queue gives each shard its own, so a producer in front of
 | ---- | ----------- |
 | <a name="output_backoff_floor"></a> [backoff\_floor](#output\_backoff\_floor) | Whether a failed key keeps its backoff and attempt count when it is enqueued again while it waits. |
 | <a name="output_bucket"></a> [bucket](#output\_bucket) | The name of the GCS bucket backing the workqueue. |
+| <a name="output_dead_letter_alert_condition"></a> [dead\_letter\_alert\_condition](#output\_dead\_letter\_alert\_condition) | The comparison and threshold of the dead-letter alert's condition, or null when the alert is not created. |
 | <a name="output_dispatcher"></a> [dispatcher](#output\_dispatcher) | n/a |
 | <a name="output_receiver"></a> [receiver](#output\_receiver) | n/a |
 | <a name="output_scheduled_wait_warning_threshold"></a> [scheduled\_wait\_warning\_threshold](#output\_scheduled\_wait\_warning\_threshold) | The threshold after which scheduled work emits a waiting warning. |
