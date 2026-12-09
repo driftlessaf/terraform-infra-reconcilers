@@ -22,7 +22,14 @@ mock_provider "ko" {}
 mock_provider "cosign" {}
 mock_provider "google" {}
 mock_provider "google-beta" {}
-mock_provider "random" {}
+mock_provider "random" {
+  mock_resource "random_string" {
+    override_during = plan
+    defaults = {
+      result = "abc123"
+    }
+  }
+}
 
 override_module {
   target = module.reconciler
