@@ -40,6 +40,15 @@ resource "google_monitoring_alert_policy" "dead_letter_queue" {
   # standing backlog will flap.
   alert_strategy {
     auto_close = "3600s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = var.dead_letter_alert_renotify_interval == null ? [] : [var.dead_letter_alert_renotify_interval]
+
+      content {
+        notification_channel_names = local.notification_channels
+        renotify_interval          = notification_channel_strategy.value
+      }
+    }
   }
 
   conditions {
