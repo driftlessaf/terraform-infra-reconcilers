@@ -239,6 +239,20 @@ variable "notification_channels" {
   type        = list(string)
 }
 
+variable "alert_on_dead_letter" {
+  description = "Create each trigger's dead-letter alert, which fires through notification_channels on the first event its subscription dead-letters after max_delivery_attempts. That covers events the subscriber rejected and events Pub/Sub could not deliver, such as while the subscriber was unreachable."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "dead_letter_alert_documentation" {
+  description = "Markdown attached to every trigger's dead-letter alert when alert_on_dead_letter is set. Empty attaches none."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
 
 
 variable "team" {

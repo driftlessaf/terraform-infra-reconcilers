@@ -37,3 +37,8 @@ output "trigger_targets" {
     key => { region = t.region, target = t.target }
   }
 }
+
+output "dead_letter_alerts" {
+  description = "For each trigger key, its dead-letter alert's display name and documentation, or null when alert_on_dead_letter is false."
+  value       = { for key, t in module.trigger : key => t.dead_letter_alert }
+}

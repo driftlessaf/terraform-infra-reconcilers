@@ -195,7 +195,9 @@ module "trigger" {
   filter_has_attributes = [var.extension_key]
   filter_not            = var.filter_not
 
-  notification_channels = var.notification_channels
+  notification_channels           = var.notification_channels
+  alert_on_dead_letter            = var.alert_on_dead_letter
+  dead_letter_alert_documentation = var.dead_letter_alert_documentation
 
   max_delivery_attempts = var.max_delivery_attempts
   minimum_backoff       = var.minimum_backoff
