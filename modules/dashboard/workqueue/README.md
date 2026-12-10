@@ -12,7 +12,7 @@ module "workqueue-dashboard" {
   name            = var.name
   max_retry       = var.max-retry
   concurrent_work = var.concurrent-work
-  scope           = var.scope
+  shards          = var.shards
 
   labels = {
     team = "platform"
