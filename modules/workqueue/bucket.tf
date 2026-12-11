@@ -14,7 +14,7 @@ resource "google_storage_bucket" "global-workqueue" {
   project       = local.project_id
   location      = local.bucket_location
   force_destroy = true
-  labels        = local.merged_labels
+  labels        = merge({ "service" : local.service_label_name }, local.merged_labels)
 
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
@@ -113,7 +113,7 @@ resource "google_pubsub_topic" "global-object-change-notifications" {
   for_each = local.dispatcher_change_trigger_enabled ? local.regions : {}
 
   name   = "${local.name}-global-${each.key}"
-  labels = local.merged_labels
+  labels = merge({ "service" : local.service_label_name }, local.merged_labels)
 
   message_storage_policy {
     allowed_persistence_regions = [each.key]

@@ -49,7 +49,10 @@ locals {
   receiver_ingress            = var.receiver_ingress
   error_event_ingress         = var.error_event_ingress
   reconciler_service_name     = var.reconciler-service.name
-  cpu_idle                    = var.cpu_idle
+  // service_label_name is the default service label on the bucket and change
+  // topics. It reads the input directly, so it adds no dependency edges.
+  service_label_name = var.reconciler-service.name
+  cpu_idle           = var.cpu_idle
 
   // The service-level cap also limits instances across revisions during a
 

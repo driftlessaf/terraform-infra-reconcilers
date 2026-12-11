@@ -46,6 +46,11 @@ locals {
   receiver_ingress            = var.receiver_ingress
   error_event_ingress         = var.error_event_ingress
   trace_event_ingress         = var.trace_event_ingress
+  // service_label_name is the default service label on the bucket and change
+  // topics. It is the configured name, with no reference to the Cloud Run
+  // service, so the bucket output can feed the reconciler's own environment.
+  service_label_name = "${var.name}-rec"
+
   // In short mode, derive the name from module.reconciler so dispatcher-calls-target
   // implicitly waits for the reconciler Cloud Run service to exist. The value is
   // identical to "${var.name}-rec" (regional-go-service uses var.name verbatim) —
