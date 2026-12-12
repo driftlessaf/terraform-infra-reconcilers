@@ -168,6 +168,37 @@ The job will:
 2. Re-queue each key that is neither queued nor in progress, with a fresh attempt counter (preserving the original priority)
 3. When the requeued key succeeds, the dead-letter entry is automatically cleaned up
 
+#### Limiting what the job requeues
+
+With none of these set, the job requeues every dead-lettered key as described
+above. The reenqueue command reads them from its environment; each one is
+optional and off when unset. This module's own job does not pass them yet: a
+caller that runs the command in a job of its own sets them there.
+
+| Variable | Effect |
+|----------|--------|
+| `REENQUEUE_MIN_ATTEMPTS` | Requeue only dead letters with at least this many attempts. Set it to the queue's `max-retry` to leave a key that was dead-lettered without using its retries to a person. |
+| `REENQUEUE_MAX_REQUEUES` | Requeue a key at most this many times before it completes. |
+| `REENQUEUE_COOLOFF` | Wait this long after a key was dead-lettered (a duration such as `1h`). With `REENQUEUE_MAX_REQUEUES` set, the wait doubles for each requeue the key has already spent. Without it no requeue is counted, so the wait stays the same and a key that keeps failing is requeued after every wait. |
+| `REENQUEUE_MAX_AGE` | Leave dead letters older than this alone (a duration such as `168h`). |
+| `REENQUEUE_MAX_PER_RUN` | Queue at most this many keys in one run. |
+
+`REENQUEUE_MAX_REQUEUES` keeps its count in the queue bucket, in an empty
+object `requeue-ledger/<key>` with the count in its `requeues` metadata. The
+job writes the count before it queues the key, so a run that stops between the
+two has spent that requeue. A run deletes the count of a key it finds with no
+dead-letter entry, which is a key that completed, and a later dead letter of
+that key starts again from zero. A key that completes and is dead-lettered
+again before any run sees it without a dead-letter entry keeps its count, so
+it gets fewer requeues, never more. Anything that lists the whole bucket sees these
+objects beside `queued/`, `in-progress/` and `dead-letter/`. The
+[`requeueledger`](./requeueledger) package holds the count and the checks for
+other requeuers of the same queue.
+
+The job logs one line for each dead-lettered key: whether it was requeued,
+skipped or failed, with its attempts, the requeues recorded for it and the
+reason.
+
 ## Bucket IAM is additive
 
 Every grant this module makes on the queue bucket is a
