@@ -33,25 +33,28 @@ module "path-reconciler" {
     }
   }
 
-  # Path patterns to match (with exactly one capture group each)
-  path_patterns = [
-    "^configs/(.+\\.yaml)$",  # Match YAML files in configs/
-    "^deployments/(.+)$",      # Match everything in deployments/
-  ]
+  # Repositories to watch, each with its own path patterns and resync period
+  repos = [{
+    owner = "my-org"
+    repo  = "my-repo"
 
-  # Repository configuration
-  github_owner      = "my-org"
-  github_repo       = "my-repo"
+    # Path patterns to match (with exactly one capture group each)
+    path_patterns = [
+      "configs/(.+\\.yaml)",  # Match YAML files in configs/
+      "deployments/(.+)",     # Match everything in deployments/
+    ]
+
+    # Resync every 6 hours
+    resync_period_hours = 6
+  }]
+
   octo_sts_identity = "my-reconciler"
 
   # Event broker for push notifications
   broker = var.github_events_broker
 
-  # Resync every 6 hours
-  resync_period_hours = 6
-
   notification_channels = var.notification_channels
-  squad                 = "platform"
+  team                  = "platform"
   product               = "infrastructure"
 }
 ```
@@ -94,6 +97,7 @@ Path patterns are regular expressions with **exactly one capture group**. The ca
 **Note:** Patterns are automatically anchored with `^` and `$`, ensuring full-path matching. Do not include these anchors in your patterns.
 
 Examples:
+Set these in each entry of `repos`:
 ```hcl
 path_patterns = [
   # Match all files (entire path)
@@ -143,7 +147,7 @@ func (r *Reconciler) Process(ctx context.Context, req *workqueue.ProcessRequest)
 ## Reconciliation Triggers
 
 ### Periodic (Cron)
-- Runs every `resync_period_hours` (1-744 hours)
+- Runs every `resync_period_hours` per repo in `repos` (1-744 hours)
 - Fetches complete repository tree at HEAD
 - Uses time-bucketed delays to spread load across the period
 - Priority: 0 (normal)
@@ -184,11 +188,10 @@ To safely deploy a new path reconciler, follow these steps:
 See [variables.tf](./variables.tf) for all available configuration options.
 
 Key variables:
-- `path_patterns`: List of regex patterns (each with one capture group)
-- `github_owner`, `github_repo`: Repository to monitor
+- `repos`: List of repositories to monitor, each with `owner`, `repo`, `path_patterns` (regex patterns, each with one capture group), optional `exclude_patterns`, and `resync_period_hours` (how often to run full reconciliation, 1-744)
+- `team`: Team label applied to resources
 - `octo_sts_identity`: Octo STS identity for GitHub authentication
 - `broker`: Map of region to CloudEvents broker topic
-- `resync_period_hours`: How often to run full reconciliation (1-744)
 - `paused`: Stop resync and push intake
 - `dispatch_paused`: Set true to stop automatic workqueue dispatch, false to resume, or leave null to preserve existing scheduling behavior
 - `enable_push_listener`: Set false to reconcile only on resync, e.g. when most pushes to matched paths are the reconciler's own writes
