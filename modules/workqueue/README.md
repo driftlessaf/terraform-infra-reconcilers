@@ -22,7 +22,7 @@ module "workqueue" {
   concurrent-work = 10
 
   // Maximum number of retry attempts before a task is moved to the dead letter queue
-  // Default is 0 (unlimited retries)
+  // Default is 20. Set to 0 for unlimited retries.
   max-retry = 5
 
   // Optional durable warning when eligible work waits too long to be claimed.
@@ -127,7 +127,8 @@ See [`modules/dashboard/workqueue`](../dashboard/workqueue/) for more details.
 
 The workqueue system supports a maximum retry limit for tasks through the `max-retry` variable. When a task fails and gets requeued, the system tracks the number of attempts. Once the maximum retry limit is reached, the task is moved to a dead letter queue instead of being requeued.
 
-- Setting `max-retry = 0` (the default) means unlimited retries
+- The default is `max-retry = 20`
+- Setting `max-retry = 0` means unlimited retries
 - Setting `max-retry = 5` will move a task to the dead letter queue after 5 failed attempts
 - Setting `enable_dead_letter_alerting = false` temporarily suppresses the DLQ alert while you phase in a queue
 
