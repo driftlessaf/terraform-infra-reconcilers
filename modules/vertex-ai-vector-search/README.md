@@ -73,13 +73,13 @@ to partition data by corpus at the application level.
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_google"></a> [google](#requirement\_google) | >= 7.9.0 |
+| <a name="requirement_google"></a> [google](#requirement\_google) | >= 8.7.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_google"></a> [google](#provider\_google) | >= 7.9.0 |
+| <a name="provider_google"></a> [google](#provider\_google) | >= 8.7.0 |
 
 ## Modules
 
