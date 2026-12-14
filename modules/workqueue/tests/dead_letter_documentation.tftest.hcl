@@ -44,8 +44,11 @@ run "default_documentation_keeps_generic_guidance" {
     error_message = "An unset documentation input must leave the generic alert content first."
   }
   assert {
-    condition     = strcontains(google_monitoring_alert_policy.dead_letter_queue[0].documentation[0].content, "execute the `fixture-req-cron` job")
-    error_message = "the alert text must name the reenqueue job by the name the cron module gives it"
+    condition = alltrue([
+      for l in google_monitoring_alert_policy.dead_letter_queue[0].documentation[0].links :
+      !strcontains(l.url, "+")
+    ])
+    error_message = "Links encode spaces as %20, because the Cloud console reads a + in a log query as a literal +."
   }
   assert {
     condition = anytrue([
@@ -53,6 +56,13 @@ run "default_documentation_keeps_generic_guidance" {
       strcontains(l.url, "/fixture-req-cron/executions")
     ])
     error_message = "the alert must link to the reenqueue job by the name the cron module gives it"
+  }
+  assert {
+    condition = alltrue([
+      for l in google_monitoring_alert_policy.dead_letter_queue[0].documentation[0].links :
+      strcontains(google_monitoring_alert_policy.dead_letter_queue[0].documentation[0].content, "](${l.url})")
+    ])
+    error_message = "Every link must also be a Markdown link in the content, because Slack notifications leave out the links blocks."
   }
 }
 

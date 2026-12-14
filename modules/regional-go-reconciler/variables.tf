@@ -94,7 +94,7 @@ variable "enable_dead_letter_alerting" {
 }
 
 variable "dead_letter_alert_threshold" {
-  description = "Number of dead-lettered keys above which the alert fires."
+  description = "Number of dead-lettered keys above which the alert fires. Set it to 0 to alert on a single key."
   type        = number
   default     = 1
 }
@@ -110,6 +110,22 @@ variable "dead_letter_alert_duration" {
   description = "How long the dead-lettered keys count must stay above the threshold before the alert fires (e.g. '0s', '600s')."
   type        = string
   default     = "0s"
+}
+
+variable "dead_letter_alert_renotify_interval" {
+  description = "How often the dead-letter alert notifies its channels again while it stays open, in seconds from '1800s' to '86400s'. Null sends no reminders."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.dead_letter_alert_renotify_interval == null ? true : try(
+      can(regex("^[0-9]+s$", var.dead_letter_alert_renotify_interval)) &&
+      tonumber(trimsuffix(var.dead_letter_alert_renotify_interval, "s")) >= 1800 &&
+      tonumber(trimsuffix(var.dead_letter_alert_renotify_interval, "s")) <= 86400,
+      false,
+    )
+    error_message = "dead_letter_alert_renotify_interval must be null or a whole number of seconds from '1800s' to '86400s'."
+  }
 }
 
 variable "concurrent-work" {

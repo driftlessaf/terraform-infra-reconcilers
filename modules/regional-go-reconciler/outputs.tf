@@ -94,6 +94,14 @@ output "runtime_tag_bindings" {
   }
 }
 
+output "reenqueue_job" {
+  description = "The name and region of the Cloud Run job that requeues dead-lettered keys. Null when sharded."
+  value = local.workqueue_enabled ? {
+    name   = module.reenqueue[0].name
+    region = local.reenqueue_region
+  } : null
+}
+
 output "reconciler_invocation_grants" {
   description = "In long mode, the run.invoker binding on the reconciler Cloud Run Job, keyed by region: its invoker service account plus reconciler_invokers. Empty in short mode."
   value       = var.mode == "long" ? module.reconciler-job[0].invocation_grants : {}

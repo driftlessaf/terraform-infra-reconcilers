@@ -10,6 +10,16 @@ locals {
      OR resource.labels.job_name="${local.dead_letter_alert_service_name}")
     severity>=ERROR
   EOT
+
+  // The condition is COMPARISON_GT, so the alert fires at this many keys.
+  dead_letter_alert_min_keys = floor(local.dead_letter_alert_threshold) + 1
+
+  dead_letter_urls = local.workqueue_enabled ? {
+    bucket = "https://console.cloud.google.com/storage/browser/${google_storage_bucket.global-workqueue[0].name}/dead-letter?project=${local.project_id}"
+    // The console reads a + in the query as a literal +, so spaces go as %20.
+    error_logs = "https://console.cloud.google.com/logs/query;query=${replace(urlencode(local.dead_letter_error_log_filter), "+", "%20")};duration=P7D?project=${local.project_id}"
+    reenqueue  = "https://console.cloud.google.com/run/jobs/details/${local.reenqueue_region}/${module.reenqueue[0].name}/executions?project=${local.project_id}"
+  } : null
 }
 
 resource "google_monitoring_alert_policy" "dead_letter_queue" {
@@ -30,6 +40,15 @@ resource "google_monitoring_alert_policy" "dead_letter_queue" {
   # standing backlog will flap.
   alert_strategy {
     auto_close = "3600s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = var.dead_letter_alert_renotify_interval == null ? [] : [var.dead_letter_alert_renotify_interval]
+
+      content {
+        notification_channel_names = local.notification_channels
+        renotify_interval          = notification_channel_strategy.value
+      }
+    }
   }
 
   conditions {
@@ -74,35 +93,32 @@ resource "google_monitoring_alert_policy" "dead_letter_queue" {
     content = join("\n\n", compact([
       var.dead_letter_alert_documentation,
       <<-EOT
-      The `${local.name}` workqueue is holding more than ${local.dead_letter_alert_threshold} dead-lettered key(s), reported by `${local.dead_letter_alert_service_name}`.
+      The `${local.name}` workqueue is holding at least ${local.dead_letter_alert_min_keys} dead-lettered ${local.dead_letter_alert_min_keys == 1 ? "key" : "keys"}, reported by `${local.dead_letter_alert_service_name}`.
 
-      A key is dead-lettered after `max-retry` failed reconciliations, or at once on a `DeadLetterError`. It waits under the `dead-letter/` prefix of the workqueue bucket and is not retried until someone acts.
-
-      This alert reports a level, not an event. It stays open while keys remain and closes an hour after the last report once they are gone, so the failure may be old.
+      A key is dead-lettered after `max-retry` failed reconciliations, or at once on a `DeadLetterError`. The workqueue retries it when the key is enqueued again or the reenqueue job runs. The alert stays open while keys remain, so the failure may be old.
 
       ## Troubleshooting
 
-      1. **See what is stuck.** List the bucket's `dead-letter/` prefix (link below). The object name is the key; its `failed-time` metadata records when it was parked.
-      2. **Find out why.** Search the reconciler error logs (link below) for the key. The last failure before it was parked is the one that matters.
-      3. **If the failure was transient** (a capacity blip, an upstream 5xx, a since-fixed dependency), execute the `${module.reenqueue[0].name}` job (link below). It requeues every dead-lettered key that is neither queued nor in progress, with a fresh attempt counter; a key that fails again re-fires this alert.
-      4. **Otherwise fix the reconciler, then reenqueue.** A key that returns after a reenqueue is a bug or a permanently invalid key. Check the reconciler's error classification: a transient failure treated as permanent parks keys a rerun would clear.
-      5. **If the alert flaps** on an unchanged count, do not shorten `auto_close`. See `alert_strategy` in this module's `alerts.tf`.
+      1. List the [dead-lettered keys](${local.dead_letter_urls.bucket}). Each object is named after its key, and its `failed-time` metadata records when it was dead-lettered.
+      2. Search the [reconciler error logs](${local.dead_letter_urls.error_logs}) for the key. The last failure is the one that matters.
+      3. Once the cause is fixed or has passed, execute the [`${module.reenqueue[0].name}` job](${local.dead_letter_urls.reenqueue}). It requeues every dead-lettered key with a fresh attempt counter.
+      4. A key that fails again fires this alert again. Then check for a bug, a permanently invalid key, or a reconciler that treats a transient failure as permanent.
       EOT
     ]))
 
     links {
       display_name = "Dead-lettered keys in GCS"
-      url          = "https://console.cloud.google.com/storage/browser/${google_storage_bucket.global-workqueue[0].name}/dead-letter?project=${local.project_id}"
+      url          = local.dead_letter_urls.bucket
     }
 
     links {
       display_name = "Reconciler error logs"
-      url          = "https://console.cloud.google.com/logs/query;query=${urlencode(local.dead_letter_error_log_filter)}?project=${local.project_id}"
+      url          = local.dead_letter_urls.error_logs
     }
 
     links {
       display_name = "Reenqueue job"
-      url          = "https://console.cloud.google.com/run/jobs/details/${local.reenqueue_region}/${module.reenqueue[0].name}/executions?project=${local.project_id}"
+      url          = local.dead_letter_urls.reenqueue
     }
   }
 
