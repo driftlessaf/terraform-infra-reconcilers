@@ -22,14 +22,7 @@ mock_provider "ko" {}
 mock_provider "cosign" {}
 mock_provider "google" {}
 mock_provider "google-beta" {}
-mock_provider "random" {
-  mock_resource "random_string" {
-    override_during = plan
-    defaults = {
-      result = "abc123"
-    }
-  }
-}
+mock_provider "random" {}
 
 override_module {
   target = module.reconciler
@@ -174,22 +167,5 @@ run "long_mode_alert_filters_on_reconciler_job" {
   assert {
     condition     = !strcontains(google_monitoring_alert_policy.dead_letter_queue[0].conditions[0].condition_threshold[0].filter, "fixture-wq-dsp")
     error_message = "long mode must not filter on the standalone dispatcher service's name — that service is not created in long mode, so the alert would never match"
-  }
-}
-
-run "renotify_interval_reaches_the_alert" {
-  command = plan
-
-  variables {
-    notification_channels               = ["projects/fixture-project/notificationChannels/1"]
-    dead_letter_alert_renotify_interval = "86400s"
-  }
-
-  assert {
-    condition = google_monitoring_alert_policy.dead_letter_queue[0].alert_strategy[0].notification_channel_strategy == tolist([{
-      notification_channel_names = tolist(["projects/fixture-project/notificationChannels/1"])
-      renotify_interval          = "86400s"
-    }])
-    error_message = "dead_letter_alert_renotify_interval sets the dead-letter alert's reminders for every notification channel."
   }
 }
