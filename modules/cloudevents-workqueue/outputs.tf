@@ -47,6 +47,13 @@ output "trigger_targets" {
   }
 }
 
+output "trigger_prefixes" {
+  description = "For each trigger key, the prefix filters passed to the trigger. Keys match trigger_targets."
+  value = {
+    for key, t in merge(local.shared_trigger_index, local.extra_trigger_index) : key => t.prefix
+  }
+}
+
 output "dead_letter_alerts" {
   description = "For each trigger key, its dead-letter alert's display name and documentation, or null when alert_on_dead_letter is false."
   value       = { for key, t in module.trigger : key => t.dead_letter_alert }

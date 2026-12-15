@@ -294,5 +294,6 @@ module "custom_processor" {
 | <a name="output_subscriber_deletion_protection"></a> [subscriber\_deletion\_protection](#output\_subscriber\_deletion\_protection) | Configured deletion protection for the subscriber services. |
 | <a name="output_subscriber_service_account"></a> [subscriber\_service\_account](#output\_subscriber\_service\_account) | Subscriber service account for read grants on caller-owned state: service\_account.email when set, otherwise the account the module creates. |
 | <a name="output_tag_bindings"></a> [tag\_bindings](#output\_tag\_bindings) | Subscriber Cloud Run tag binding parents, values and locations, keyed by region/tag key. |
+| <a name="output_trigger_prefixes"></a> [trigger\_prefixes](#output\_trigger\_prefixes) | For each trigger key, the prefix filters passed to the trigger. Keys match trigger\_targets. |
 | <a name="output_trigger_targets"></a> [trigger\_targets](#output\_trigger\_targets) | For each trigger key, the broker region whose topic it subscribes to and the subscriber region it pushes to. They differ only for regions fanned in to fan\_in\_region. |
 <!-- END_TF_DOCS -->
