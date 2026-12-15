@@ -251,6 +251,28 @@ see the Producer backpressure section of `gcs/README.md`. Note it counts ONE
 bucket: a sharded queue gives each shard its own, so a producer in front of
 `hyperqueue` needs a reader on each and has to sum them.
 
+## Queue API
+
+Besides `WorkqueueService` (`Process` and `GetKeyState`), the receiver serves
+`QueueService` from `chainguard.dev/driftlessaf/workqueue`: `Enqueue`, which
+merges like `Process` and takes a not-before floor, and `ListKeys`, which pages
+through keys as `GetKeyState` reports them. Every request names its queue, the
+`queue_name` output, and the receiver refuses requests for any other. Producers
+use `Enqueue`. `Process` on the receiver stays for today's callers until they
+move.
+
+`receiver-uris` maps each region to its receiver's URL, for callers' own
+configuration. Callers need `roles/run.invoker` on the receiver, as for
+`Process`. A sharded queue's `hyperqueue` router doesn't serve `QueueService`.
+
+`QueueService` has no read-only grant: `roles/run.invoker` also allows
+`Enqueue`, which can raise a queued key's priority and floor its not-before up
+to `workqueue.MaximumRequeueFloor` (an hour by default) ahead. The cap is per
+call, so an invoker that keeps sending floors can keep a key from running. Grant
+invoker only to producers you trust with that. A caller that only reads the
+queue's depth keeps using `queue_readers` and `gcs.QueuedDepth`, which is also
+the call to poll for backpressure.
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
@@ -368,7 +390,9 @@ bucket: a sharded queue gives each shard its own, so a producer in front of
 | <a name="output_bucket"></a> [bucket](#output\_bucket) | The name of the GCS bucket backing the workqueue. |
 | <a name="output_dead_letter_alert_condition"></a> [dead\_letter\_alert\_condition](#output\_dead\_letter\_alert\_condition) | The comparison and threshold of the dead-letter alert's condition, or null when the alert is not created. |
 | <a name="output_dispatcher"></a> [dispatcher](#output\_dispatcher) | n/a |
+| <a name="output_queue_name"></a> [queue\_name](#output\_queue\_name) | The name the receiver serves QueueService under. |
 | <a name="output_receiver"></a> [receiver](#output\_receiver) | n/a |
+| <a name="output_receiver-uris"></a> [receiver-uris](#output\_receiver-uris) | The URIs of the workqueue receiver service by region. |
 | <a name="output_scheduled_wait_warning_threshold"></a> [scheduled\_wait\_warning\_threshold](#output\_scheduled\_wait\_warning\_threshold) | The threshold after which scheduled work emits a waiting warning. |
 | <a name="output_tag_binding_parents"></a> [tag\_binding\_parents](#output\_tag\_binding\_parents) | The parent of every Pub/Sub tag binding, keyed by binding, region and tag key. |
 <!-- END_TF_DOCS -->

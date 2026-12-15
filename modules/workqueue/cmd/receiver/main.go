@@ -29,7 +29,10 @@ var env = envconfig.MustProcess(context.Background(), &struct {
 	Port        int    `env:"PORT"`                  // required; enforced in main()
 	Concurrency int    `env:"WORKQUEUE_CONCURRENCY"` // required; enforced in main()
 	Mode        string `env:"WORKQUEUE_MODE"`        // required; enforced in main()
-	Bucket      string `env:"WORKQUEUE_BUCKET"`
+	// The queue's name. QueueService is served only when it is set, since
+	// receivers deployed outside this module don't set it.
+	Name   string `env:"WORKQUEUE_NAME"`
+	Bucket string `env:"WORKQUEUE_BUCKET"`
 }{})
 
 func main() {
@@ -69,6 +72,9 @@ func main() {
 	}
 
 	workqueue.RegisterWorkqueueServiceServer(d.Server, enqueue.NewServer(wq))
+	if err := enqueue.RegisterQueueService(d.Server, env.Name, wq); err != nil {
+		clog.FatalContextf(ctx, "RegisterQueueService() = %v", err)
+	}
 	if err := d.ListenAndServe(ctx); err != nil {
 		clog.FatalContextf(ctx, "ListenAndServe() = %v", err)
 	}

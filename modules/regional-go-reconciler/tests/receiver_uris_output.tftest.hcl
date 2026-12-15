@@ -46,6 +46,10 @@ run "receiver_uris_by_region" {
     condition     = output.receiver-uris == tomap({ "us-central1" = "https://fixture-rcv.run.app" })
     error_message = "the output must map each region to the workqueue receiver service's URI"
   }
+  assert {
+    condition     = output.queue_name == "fixture-wq"
+    error_message = "queue_name must be the name the receiver serves QueueService under"
+  }
 }
 
 run "sharded_receiver_uris_are_the_router" {
@@ -66,5 +70,9 @@ run "sharded_receiver_uris_are_the_router" {
   assert {
     condition     = output.receiver-uris == tomap({ "us-central1" = "https://fixture-hq.run.app" })
     error_message = "a sharded reconciler accepts work at the hyperqueue router, so the output must map each region to the router's URI"
+  }
+  assert {
+    condition     = output.queue_name == null
+    error_message = "the hyperqueue router doesn't serve QueueService, so a sharded reconciler has no queue name"
   }
 }

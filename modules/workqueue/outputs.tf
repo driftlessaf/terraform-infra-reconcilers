@@ -5,6 +5,16 @@ output "receiver" {
   }
 }
 
+output "receiver-uris" {
+  description = "The URIs of the workqueue receiver service by region."
+  value       = tomap(module.receiver-service[0].uris)
+}
+
+output "queue_name" {
+  description = "The name the receiver serves QueueService under."
+  value       = local.name
+}
+
 output "dispatcher" {
   depends_on = [module.dispatcher-service]
   value = {

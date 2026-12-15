@@ -44,6 +44,11 @@ output "receiver-uris" {
   )))
 }
 
+output "queue_name" {
+  description = "The name the workqueue receiver serves QueueService under, the module's name with -wq appended. Null when sharded, since the hyperqueue router doesn't serve QueueService."
+  value       = var.shards > 1 ? null : local.name
+}
+
 output "bucket" {
   description = "The name of the GCS bucket backing the workqueue (null when sharded; each shard manages its own bucket)."
   value       = var.shards > 1 ? null : google_storage_bucket.global-workqueue[0].name

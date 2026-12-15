@@ -83,6 +83,15 @@ func (r *Reconciler) Process(ctx context.Context, req *workqueue.ProcessRequest)
 }
 ```
 
+## Queue API
+
+The workqueue receiver also serves `QueueService` from
+`chainguard.dev/driftlessaf/workqueue`, under the `queue_name` output, which
+is the module's `name` with `-wq` appended. `receiver-uris` maps each region
+to the receiver. See the workqueue module's README for what it serves and
+who may call it. When sharded, the hyperqueue router doesn't serve
+`QueueService`, and `queue_name` is null.
+
 ## Monitoring
 
 A dedicated dashboard module is available for monitoring:
@@ -295,6 +304,7 @@ configured. Use an image with a suitable entrypoint.
 | <a name="output_dispatch_batch_size"></a> [dispatch\_batch\_size](#output\_dispatch\_batch\_size) | Resolved per-pass batch size and, in long mode, per-execution concurrency limit. |
 | <a name="output_dispatch_control"></a> [dispatch\_control](#output\_dispatch\_control) | Configured dispatch control; null leaves dispatch ungated. |
 | <a name="output_dispatch_paused"></a> [dispatch\_paused](#output\_dispatch\_paused) | Configured pause state for automatic workqueue dispatch. Already-running reconciles and manual invocations can finish. |
+| <a name="output_queue_name"></a> [queue\_name](#output\_queue\_name) | The name the workqueue receiver serves QueueService under, the module's name with -wq appended. Null when sharded, since the hyperqueue router doesn't serve QueueService. |
 | <a name="output_receiver"></a> [receiver](#output\_receiver) | The workqueue receiver object for connecting triggers. When sharded, this is the hyperqueue router. |
 | <a name="output_receiver-uris"></a> [receiver-uris](#output\_receiver-uris) | The URIs of the workqueue receiver service by region. When sharded, these are the hyperqueue router's URIs. |
 | <a name="output_reconciler-service"></a> [reconciler-service](#output\_reconciler-service) | The reconciler that workqueue dispatchers deliver to, shaped for the workqueue module's reconciler-service input. In short mode the value depends on the reconciler Cloud Run service; in long mode the reconciler is a Job and the name is a literal. |
