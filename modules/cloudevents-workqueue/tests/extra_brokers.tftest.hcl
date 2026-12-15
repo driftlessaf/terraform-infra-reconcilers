@@ -298,5 +298,5 @@ run "dropping_a_type_without_a_topic_in_a_region_is_rejected" {
     drop_shared_types = ["dev.chainguard.github.check_run"]
   }
 
-  expect_failures = [google_service_account.subscriber]
+  expect_failures = [output.trigger_targets]
 }

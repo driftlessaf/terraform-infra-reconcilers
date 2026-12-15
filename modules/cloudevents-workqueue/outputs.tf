@@ -3,13 +3,13 @@ output "subscriber" {
     uris            = module.subscriber.uris
     names           = module.subscriber.names
     locations       = module.subscriber.locations
-    service_account = google_service_account.subscriber.email
+    service_account = local.service_account
   }
 }
 
 output "subscriber_service_account" {
-  description = "Subscriber service account for read grants on caller-owned state."
-  value       = google_service_account.subscriber.email
+  description = "Subscriber service account for read grants on caller-owned state: service_account.email when set, otherwise the account the module creates."
+  value       = local.service_account
 }
 
 output "subscriber_deletion_protection" {
@@ -35,6 +35,15 @@ output "trigger_targets" {
   value = {
     for key, t in merge(local.shared_trigger_index, local.extra_trigger_index) :
     key => { region = t.region, target = t.target }
+  }
+
+  # Dropping a shared trigger without a dedicated one in its region would stop
+  # delivery of that type there.
+  precondition {
+    condition = alltrue([
+      for t in local.dropped_shared_triggers : can(var.extra_brokers[t.filter.type][t.region])
+    ])
+    error_message = "each drop_shared_types entry must have an extra_brokers topic in every region whose shared trigger it drops."
   }
 }
 

@@ -162,7 +162,7 @@ run "fan_in_drop_needs_a_topic_in_every_broker_region" {
     drop_shared_types = ["dev.chainguard.github.check_run"]
   }
 
-  expect_failures = [google_service_account.subscriber]
+  expect_failures = [output.trigger_targets]
 }
 
 run "fan_in_region_must_be_a_subscriber_region" {

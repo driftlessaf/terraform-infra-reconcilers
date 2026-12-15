@@ -23,6 +23,48 @@ variable "scaling" {
   default = {}
 }
 
+variable "cpu_idle" {
+  description = "A map of region names to cpu_idle settings for the subscriber service. When true, the default, Cloud Run allocates CPU only while a request is served (request-based billing). Set false for a region when a replacement subscriber works between requests, such as refreshing state in the background; Cloud Run then bills each instance there for its whole lifetime."
+  type        = map(bool)
+  default     = {}
+  nullable    = false
+}
+
+variable "enable_observability_iam" {
+  description = "Whether the module grants the subscriber's service account the observability roles (monitoring.metricWriter, cloudtrace.agent, cloudprofiler.agent, or observability_role) on the project. Set false when service_account names an account whose grants the caller manages itself, such as one shared with other services, where per-service grants would create overlapping non-authoritative IAM members that revoke each other on destroy."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "service_account" {
+  description = <<EOD
+A service account to run the subscriber service as, given by its email. The
+module then creates no account of its own, and grants this one permission to
+call the workqueue and, unless enable_observability_iam is false, the
+observability roles. Leave unset to have the module create one.
+
+The email is wrapped in an object so that whether it is set is known at plan
+even when the email is not, as for an account created in the same apply:
+
+  service_account = { email = google_service_account.mirror.email }
+
+Setting it on an existing instance destroys the account the module created.
+Grants other configuration builds from the subscriber_service_account output
+move to the given account; grants that name the old email directly are left
+pointing at a deleted account.
+EOD
+  type = object({
+    email = string
+  })
+  default = null
+
+  validation {
+    condition     = var.service_account == null || try(length(var.service_account.email) > 0, false)
+    error_message = "service_account.email must be a non-empty email."
+  }
+}
+
 variable "subscriber_extra_env" {
   description = "Additional environment variables for a replacement subscriber command."
   type = list(object({

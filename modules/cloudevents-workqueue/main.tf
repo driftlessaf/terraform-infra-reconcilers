@@ -22,24 +22,20 @@ module "subscriber-name" {
   limit = 30
 }
 
-// Create a service account for the service
+// Create a service account for the service, unless the caller supplies one.
 resource "google_service_account" "subscriber" {
+  count = var.service_account == null ? 1 : 0
+
   project = var.project_id
 
   account_id   = module.subscriber-name.result
   display_name = "CloudEvents to Workqueue Subscriber"
   description  = "Service account for ${var.name} CloudEvents subscriber"
+}
 
-  lifecycle {
-    # Dropping a shared trigger without a dedicated one in its region would
-    # stop delivery of that type there.
-    precondition {
-      condition = alltrue([
-        for t in local.dropped_shared_triggers : can(var.extra_brokers[t.filter.type][t.region])
-      ])
-      error_message = "each drop_shared_types entry must have an extra_brokers topic in every region whose shared trigger it drops."
-    }
-  }
+moved {
+  from = google_service_account.subscriber
+  to   = google_service_account.subscriber[0]
 }
 
 // Deploy the subscriber service
@@ -51,8 +47,9 @@ module "subscriber" {
   name       = var.name
   regions    = var.regions
 
-  service_account = google_service_account.subscriber.email
-  scaling         = var.scaling
+  service_account          = local.service_account
+  enable_observability_iam = var.enable_observability_iam
+  scaling                  = var.scaling
 
   notification_channels = var.notification_channels
   deletion_protection   = var.deletion_protection
@@ -88,6 +85,7 @@ module "subscriber" {
           value = { for k, v in module.subscriber-calls-workqueue : k => v.uri }
         }
       ]
+      regional-cpu-idle = var.cpu_idle
     }
   }
 }
@@ -101,10 +99,12 @@ module "subscriber-calls-workqueue" {
   project_id      = var.project_id
   region          = each.key
   name            = var.workqueue.name
-  service-account = google_service_account.subscriber.email
+  service-account = local.service_account
 }
 
 locals {
+  service_account = var.service_account != null ? var.service_account.email : google_service_account.subscriber[0].email
+
   // A Pub/Sub filter AND-composes its prefix clauses, so a set of prefixes that
   // should match as an OR needs one trigger per prefix. Normalize the singular
   // and plural inputs into one list; `[{}]` keeps the no-prefix case at exactly
