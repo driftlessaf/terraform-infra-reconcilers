@@ -96,17 +96,24 @@ locals {
   dispatcher_batch_size = var.batch-size != null ? var.batch-size : ceil(var.concurrent-work / length(var.regions))
   reenqueue_region      = coalesce(var.primary-region, keys(var.regions)[0])
 
-  // The dispatcher runs as var.service_account in both modes, so it needs no
-  // account of its own.
-  dedicated_dispatcher_sa = false
-  dispatcher_sa_email     = var.service_account
-  // The dispatcher runs as var.service_account, so it carries that account's
-  // network tags.
-  dispatcher_network_tags   = var.network_tags
-  additional_bucket_members = ["serviceAccount:${var.service_account}"]
-  dlq_operator_members      = var.dlq_operators
-  queue_reader_members      = var.queue_readers
-  reenqueue_invokers        = var.reenqueue_invokers
+  // By default the dispatcher runs as var.service_account in both modes, so it
+  // needs no account of its own. With var.dedicated_dispatcher_service_account
+  // the short-mode dispatcher gets one, and var.service_account, which then
+  // runs only the reconciler, needs no access to the queue bucket.
+  dedicated_dispatcher_sa   = var.dedicated_dispatcher_service_account && local.workqueue_enabled
+  dispatcher_sa_email       = local.dedicated_dispatcher_sa ? google_service_account.dispatcher[0].email : var.service_account
+  additional_bucket_members = local.dedicated_dispatcher_sa ? [] : ["serviceAccount:${var.service_account}"]
+  // The dispatcher carries the reconciler's network tags whichever account it
+  // runs as, so an egress firewall rule on the tags still covers it when it
+  // has a dedicated account.
+  dispatcher_network_tags = var.network_tags
+  // A dedicated dispatcher account is this module's own, so it always gets its
+  // observability grants; var.enable_observability_iam covers only the shared
+  // account.
+  dispatcher_observability_iam = local.dedicated_dispatcher_sa || var.enable_observability_iam
+  dlq_operator_members         = var.dlq_operators
+  queue_reader_members         = var.queue_readers
+  reenqueue_invokers           = var.reenqueue_invokers
 
   // Setting var.reenqueue_schedule opts the workqueue into periodically
   // auto-draining its dead-letter queue on that cron; leaving it null keeps the

@@ -96,6 +96,10 @@ locals {
   // turn it off.
   dedicated_dispatcher_sa = true
 
+  // dispatcher_observability_iam is whether the dispatcher service grants its
+  // account the observability roles.
+  dispatcher_observability_iam = var.enable_observability_iam
+
   // additional_bucket_members are extra IAM members granted objectUser on the
   // workqueue bucket, alongside the receiver and dispatcher. Inline deployments
   // set this to their service account, which is the identity their dispatcher

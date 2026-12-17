@@ -11,6 +11,16 @@ output "receiver" {
   }
 }
 
+output "dispatcher_service_account" {
+  description = "The email the dispatcher runs as: the module's own dispatcher account with var.dedicated_dispatcher_service_account, else var.service_account. Null when sharded, since each shard's dispatcher then runs as an account of its own and no single email names them. A caller that keeps the dispatcher off var.service_account's grants can refuse to apply when this equals var.service_account."
+  value       = var.shards > 1 ? null : local.dispatcher_sa_email
+}
+
+output "dedicated_dispatcher" {
+  description = "Whether every dispatcher runs as an account other than var.service_account: the module's own with var.dedicated_dispatcher_service_account, or, when sharded, each shard's own. False in long mode, where the reconciler job runs the dispatcher, and in short mode without the opt-in. Known at plan, unlike an account's email on a first apply, so a caller can refuse a plan that runs a dispatcher as var.service_account."
+  value       = var.shards > 1 || local.dedicated_dispatcher_sa
+}
+
 output "dispatch_paused" {
   description = "Configured pause state for automatic workqueue dispatch. Already-running reconciles and manual invocations can finish."
   value       = local.dispatcher_paused

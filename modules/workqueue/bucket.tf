@@ -61,9 +61,11 @@ locals {
 // The members are fewer identities than they look. In a standalone workqueue
 // the receiver and dispatcher have dedicated accounts and
 // additional_bucket_members is empty. regional-go-reconciler runs its
-// dispatcher as the reconciler's own account, as a separate service in short
-// mode and inside the reconciler Job in long mode, so that account appears in
-// additional_bucket_members instead of a dispatcher account. So the extra
+// dispatcher as the reconciler's own account by default, as a separate service
+// in short mode and inside the reconciler Job in long mode, so that account
+// appears in additional_bucket_members instead of a dispatcher account. With
+// dedicated_dispatcher_service_account, its short-mode dispatcher has a
+// dedicated account as a standalone one does. So the extra
 // member is the dispatcher wearing the reconciler's identity, with the same
 // object-scoped needs, not a third party with unexamined ones.
 resource "google_storage_bucket_iam_member" "queue-writers" {

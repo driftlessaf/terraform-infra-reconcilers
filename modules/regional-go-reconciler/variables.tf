@@ -220,12 +220,12 @@ EOD
 variable "network_tags" {
   type        = list(string)
   description = <<EOD
-Optional network tags on the direct VPC egress of everything that runs as
-service_account: the reconciler service and the dispatcher service in short
-mode, and the reconciler job in long mode. Egress VPC firewall rules can target
-the reconciler by these tags. The receiver runs as its own account and stays
-untagged. Regions in regional-connector do not carry them. Null leaves every
-service untagged.
+Optional network tags on the direct VPC egress of the reconciler service and
+the dispatcher service in short mode, and the reconciler job in long mode. The
+dispatcher keeps them when dedicated_dispatcher_service_account gives it its
+own account. Egress VPC firewall rules can target the reconciler by these tags.
+The receiver runs as its own account and stays untagged. Regions in
+regional-connector do not carry them. Null leaves every service untagged.
 
 Refused at plan when shards > 1: the sharded workqueue's dispatchers do not
 take tags, and a partly tagged reconciler would leave them outside a firewall
@@ -520,6 +520,18 @@ variable "enable_profiler" {
   description = "Enable continuous profiling for the service.  This has a small performance impact, which shouldn't matter for production services."
   type        = bool
   default     = false
+}
+
+variable "dedicated_dispatcher_service_account" {
+  description = "Whether the short-mode dispatcher runs as a service account of its own, created by this module, instead of var.service_account. Turn it on when var.service_account holds grants the dispatcher must not carry, such as a signing key. The module then grants the dispatcher's account objectUser on the queue bucket, run.invoker on the reconciler, run.invoker on var.error_event_ingress when that is set, and the observability roles whatever var.enable_observability_iam says; var.service_account loses the queue-bucket grant this module gave it. Long mode runs the dispatcher inside the reconciler job, and sharded queues already give each shard's dispatcher its own account, so neither takes it. On a queue that already exists, follow the README's \"Moving an existing queue's dispatcher to its own account\" before applying it: the opt-in apply would otherwise revoke grants var.service_account still needs. Turning it off again moves the dispatcher back onto var.service_account and every grant it holds, so a caller that turned it on to keep the dispatcher off a signing key must not turn it off."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = !var.dedicated_dispatcher_service_account || (var.mode == "short" && var.shards == 1)
+    error_message = "dedicated_dispatcher_service_account needs mode = \"short\" and shards = 1: in long mode the dispatcher runs inside the reconciler job, and sharded dispatchers already run as their own accounts."
+  }
 }
 
 variable "enable_observability_iam" {

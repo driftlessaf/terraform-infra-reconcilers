@@ -20,7 +20,7 @@ locals {
 // Not used in long mode, where the dispatcher runs inside a Cloud Run Job.
 module "dispatcher-service" {
   count              = local.dispatcher_service_enabled ? 1 : 0
-  source             = "chainguard-dev/common/infra//modules/regional-go-service"
+  source             = "../../../../public/terraform-infra-common/modules/regional-go-service"
   observability_role = var.observability_role
   project_id         = local.project_id
   name               = local.dispatcher_service_name
@@ -43,7 +43,7 @@ module "dispatcher-service" {
 
   # Defer the dispatcher SA's observability grants to the caller when it opts in
   # (e.g. regional-go-reconciler sharing one SA across reconciler + dispatcher).
-  enable_observability_iam = var.enable_observability_iam
+  enable_observability_iam = local.dispatcher_observability_iam
 
   containers = {
     "dispatcher" = {
@@ -58,8 +58,16 @@ module "dispatcher-service" {
       env = local.short_mode_dispatcher_env
       regional-env = concat([
         {
-          name  = "WORKQUEUE_BUCKET"
-          value = { for k, v in local.regions : k => google_storage_bucket.global-workqueue[0].name }
+          name = "WORKQUEUE_BUCKET"
+          # Read through the dedicated account's grant when there is one, so
+          # the revision that runs as that account is created after the
+          # account can write the queue. Otherwise it would take traffic and
+          # fail every dispatch pass until the grant existed. The provider
+          # stores the grant's bucket as "b/<name>"; mocks echo the bare name.
+          value = { for k, v in local.regions : k => try(
+            trimprefix(google_storage_bucket_iam_member.queue-writers["dispatcher"].bucket, "b/"),
+            google_storage_bucket.global-workqueue[0].name,
+          ) }
         },
         {
           name  = "WORKQUEUE_TARGET"
@@ -85,5 +93,4 @@ module "dispatcher-service" {
 
   resource_manager_tags = var.resource_manager_tags
   project_number        = var.project_number
-  version               = "1.127.0"
 }

@@ -64,6 +64,33 @@ run "short_mode_tags_the_reconciler_and_the_dispatcher" {
   }
 }
 
+# A dedicated dispatcher account changes who the dispatcher runs as, not
+# what its egress is, so it keeps the tags; untagged, it would egress outside
+# a firewall rule on them.
+run "a_dedicated_dispatcher_keeps_the_tags" {
+  command = plan
+
+  variables {
+    network_tags                         = ["fixture-egress"]
+    dedicated_dispatcher_service_account = true
+  }
+
+  assert {
+    condition     = local.dedicated_dispatcher_sa
+    error_message = "this run must exercise the dedicated dispatcher account"
+  }
+
+  assert {
+    condition     = module.dispatcher-service[0].network_tags["us-central1"] == tolist(["fixture-egress"])
+    error_message = "a dispatcher on its own account must still carry network_tags"
+  }
+
+  assert {
+    condition     = module.receiver-service[0].network_tags["us-central1"] == null
+    error_message = "the receiver runs as its own account and must stay untagged"
+  }
+}
+
 run "long_mode_tags_the_reconciler_job" {
   command = plan
 
