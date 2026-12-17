@@ -121,7 +121,7 @@ func TestDrain(t *testing.T) {
 				t.Fatalf("listed as queued: got = %v, want = %v", listed, tc.wantListed)
 			}
 
-			reenqueued, skipped, failed, err := drain(t.Context(), q, nil, limits{})
+			reenqueued, skipped, failed, err := drain(t.Context(), q, limits{})
 			if err != nil {
 				t.Fatalf("drain: got = %v, want = nil", err)
 			}
@@ -145,7 +145,7 @@ func TestDrainEnumerateError(t *testing.T) {
 	want := errors.New("enumerate failed")
 	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), enumerateErr: want}
 
-	if _, _, _, err := drain(t.Context(), q, nil, limits{}); !errors.Is(err, want) {
+	if _, _, _, err := drain(t.Context(), q, limits{}); !errors.Is(err, want) {
 		t.Errorf("drain: got = %v, want = %v", err, want)
 	}
 	if len(q.queued) != 0 {
@@ -225,52 +225,6 @@ func (k deadLetteredKey) Priority() int64          { return k.priority }
 func (k deadLetteredKey) GetFailedTime() time.Time { return k.failed }
 func (k deadLetteredKey) GetAttempts() int         { return k.attempts }
 
-func TestDrainHeldBeforeQueueAccess(t *testing.T) {
-	a, b, c, err := drain(t.Context(), nil, func(context.Context) (func(error) error, error) { return nil, nil }, limits{})
-	if err != nil || a != 0 || b != 0 || c != 0 {
-		t.Fatalf("held drain = %d, %d, %d, %v", a, b, c, err)
-	}
-}
-
-func TestDrainReportsAdmittedOutcome(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		queueErr     error
-		enumerateErr error
-		wantWrites   int
-	}{
-		{name: "clean drain", wantWrites: 1},
-		{name: "failed queue write", queueErr: errors.New("queue write failed"), wantWrites: 1},
-		{name: "read-only enumeration failure", enumerateErr: errors.New("enumeration failed")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			q := &deadLetterQueue{
-				Interface:    inmem.NewWorkQueue(10),
-				dead:         []workqueue.DeadLetteredKey{deadLetteredKey{name: "key", priority: 1}},
-				queueErr:     tc.queueErr,
-				enumerateErr: tc.enumerateErr,
-			}
-			completed := 0
-			gate := func(context.Context) (func(error) error, error) {
-				return func(outcome error) error {
-					completed++
-					if (outcome != nil) != (tc.queueErr != nil) {
-						t.Errorf("completion outcome: got = %v, want failure = %v", outcome, tc.queueErr != nil)
-					}
-					return nil
-				}, nil
-			}
-			reenqueued, _, failed, err := drain(t.Context(), q, gate, limits{})
-			if !errors.Is(err, tc.enumerateErr) {
-				t.Errorf("drain error: got = %v, want = %v", err, tc.enumerateErr)
-			}
-			if completed != 1 || len(q.queued) != tc.wantWrites || reenqueued+failed != tc.wantWrites {
-				t.Errorf("drain: completions = %d, writes = %d, reenqueued = %d, failed = %d; want one completion and %d write outcomes", completed, len(q.queued), reenqueued, failed, tc.wantWrites)
-			}
-		})
-	}
-}
-
 // TestDrainUnsetLimits is the behavior every existing user of the command
 // keeps: with no limit set, each dead letter that is neither queued nor in
 // progress is queued once, whatever its attempts or age, and no ledger is read
@@ -314,7 +268,7 @@ func TestDrainUnsetLimits(t *testing.T) {
 	// completes them, and queues each again.
 	for range 2 {
 		q.queued = nil
-		reenqueued, skipped, failed, err := drain(t.Context(), q, nil, lim)
+		reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
 		if err != nil {
 			t.Fatalf("drain: got = %v, want = nil", err)
 		}
@@ -470,7 +424,7 @@ func TestDrainLimits(t *testing.T) {
 				q.dead = append(q.dead, k)
 			}
 
-			reenqueued, skipped, failed, err := drain(t.Context(), q, nil, lim)
+			reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
 			if err != nil {
 				t.Fatalf("drain: got = %v, want = nil", err)
 			}
@@ -514,7 +468,7 @@ func TestDrainRequeuesWithinBudget(t *testing.T) {
 	}
 
 	for i := range budget + 5 {
-		reenqueued, skipped, failed, err := drain(t.Context(), q, nil, lim)
+		reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
 		if err != nil || failed != 0 {
 			t.Fatalf("drain %d: got = %d failed, %v; want = 0, nil", i, failed, err)
 		}
@@ -568,7 +522,7 @@ func TestDrainStoppedBetweenLedgerAndQueue(t *testing.T) {
 						panic(r)
 					}
 				}()
-				if reenqueued, _, _, _ := drain(t.Context(), q, nil, lim); reenqueued != 0 {
+				if reenqueued, _, _, _ := drain(t.Context(), q, lim); reenqueued != 0 {
 					t.Errorf("stopped drain: got = %d reenqueued, want = 0", reenqueued)
 				}
 			}()
@@ -578,7 +532,7 @@ func TestDrainStoppedBetweenLedgerAndQueue(t *testing.T) {
 
 			q.crash, q.queueErr, q.queued = false, nil, nil
 			for i := range budget + 3 {
-				if _, _, failed, err := drain(t.Context(), q, nil, lim); err != nil || failed != 0 {
+				if _, _, failed, err := drain(t.Context(), q, lim); err != nil || failed != 0 {
 					t.Fatalf("drain %d: got = %d failed, %v; want = 0, nil", i, failed, err)
 				}
 			}
@@ -630,7 +584,7 @@ func TestDrainLedgerFailures(t *testing.T) {
 			}
 			lim := limits{policy: requeueledger.Policy{MaxRequeues: 5}, ledger: tc.ledger(l)}
 
-			reenqueued, skipped, failed, err := drain(t.Context(), q, nil, lim)
+			reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("drain: got = %v, want error = %v", err, tc.wantErr)
 			}
@@ -661,7 +615,7 @@ func TestDrainResetsLedgerAfterCompletion(t *testing.T) {
 	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), dead: []workqueue.DeadLetteredKey{done, stuck}}
 	drainOK := func() {
 		t.Helper()
-		if _, _, failed, err := drain(t.Context(), q, nil, lim); err != nil || failed != 0 {
+		if _, _, failed, err := drain(t.Context(), q, lim); err != nil || failed != 0 {
 			t.Fatalf("drain: got = %d failed, %v; want = 0, nil", failed, err)
 		}
 	}
@@ -710,7 +664,7 @@ func TestDrainSkipsKeyTooLongForLedger(t *testing.T) {
 		},
 	}
 
-	reenqueued, skipped, failed, err := drain(t.Context(), q, nil, lim)
+	reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
 	if err != nil {
 		t.Fatalf("drain: got = %v, want = nil", err)
 	}
@@ -754,7 +708,7 @@ func TestDrainLedgerResetFailures(t *testing.T) {
 				{deadLetteredKey{name: dead, attempts: 5}},
 			} {
 				q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), dead: deadLetters}
-				reenqueued, skipped, failed, err := drain(t.Context(), q, nil, lim)
+				reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
 				if err != nil {
 					t.Fatalf("drain: got = %v, want = nil", err)
 				}
@@ -797,7 +751,7 @@ func TestDrainLogsEachDecision(t *testing.T) {
 
 	var buf bytes.Buffer
 	ctx := clog.WithLogger(t.Context(), clog.New(slog.NewJSONHandler(&buf, nil)))
-	if _, _, _, err := drain(ctx, q, nil, lim); err != nil {
+	if _, _, _, err := drain(ctx, q, lim); err != nil {
 		t.Fatalf("drain: got = %v, want = nil", err)
 	}
 

@@ -16,11 +16,6 @@ output "dispatch_paused" {
   value       = local.dispatcher_paused
 }
 
-output "dispatch_control" {
-  description = "Configured dispatch control; null leaves dispatch ungated."
-  value       = var.dispatch_control
-}
-
 output "dispatch_batch_size" {
   description = "Resolved per-pass batch size and, in long mode, per-execution concurrency limit."
   value       = local.dispatcher_batch_size

@@ -24,13 +24,11 @@ import (
 	"chainguard.dev/driftlessaf/workqueue"
 	"chainguard.dev/driftlessaf/workqueue/dispatcher"
 	"chainguard.dev/driftlessaf/workqueue/gcs"
-	"chainguard.dev/terraform-infra-reconcilers/modules/workqueue/dispatchcontrol"
 	"github.com/chainguard-dev/clog/gcp"
 	"github.com/chainguard-dev/terraform-infra-common/pkg/httpmetrics"
 )
 
 type envConfig struct {
-	DispatchControl dispatchcontrol.Config `env:",prefix=WORKQUEUE_DISPATCH_CONTROL_"`
 	// Port is required; enforced in main().
 	Port int `env:"PORT"`
 	// Concurrency is required; enforced in main().
@@ -88,7 +86,6 @@ func main() {
 
 	go httpmetrics.ServeMetrics()
 
-	var gate dispatcher.PassGate
 	var wq workqueue.Interface
 	switch env.Mode {
 	case "gcs":
@@ -97,10 +94,6 @@ func main() {
 			clog.FatalContextf(ctx, "Failed to create client: %v", err)
 		}
 		defer cl.Close()
-		gate, err = env.DispatchControl.New(cl, env.Bucket)
-		if err != nil {
-			clog.FatalContextf(ctx, "configure dispatch control: %v", err)
-		}
 		wq = gcs.NewWorkQueue(cl.Bucket(env.Bucket), env.Concurrency,
 			gcs.WithIdentity(env.Identity),
 			gcs.WithScheduledWaitWarningThreshold(env.ScheduledWaitWarningThreshold),
@@ -121,7 +114,7 @@ func main() {
 		clog.FatalContextf(ctx, "listen: %v", err)
 	}
 	if err := serve(ctx, listener, wq, env.Concurrency, env.BatchSize, env.MaxRetry, dispatcher.ServiceCallback(client),
-		append(dispatcherOptions(ctx, env), dispatcher.WithPassGate(gate))...,
+		dispatcherOptions(ctx, env)...,
 	); err != nil {
 		clog.FatalContextf(ctx, "serve: %v", err)
 	}

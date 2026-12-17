@@ -45,13 +45,12 @@ module "reconciler" {
   egress          = var.egress
 
   # Workqueue configuration
-  dispatch_control = var.dispatch_control
-  mode             = var.mode
-  paused           = var.paused == true ? true : (var.dispatch_paused == null ? var.paused : var.dispatch_paused)
-  concurrent-work  = var.concurrent-work
-  batch-size       = var.batch-size
-  max-retry        = var.max-retry
-  claim_window     = var.claim_window
+  mode            = var.mode
+  paused          = var.paused == true ? true : (var.dispatch_paused == null ? var.paused : var.dispatch_paused)
+  concurrent-work = var.concurrent-work
+  batch-size      = var.batch-size
+  max-retry       = var.max-retry
+  claim_window    = var.claim_window
 
   scaling = var.scaling
 

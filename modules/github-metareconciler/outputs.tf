@@ -13,11 +13,6 @@ output "dispatch_paused" {
   value       = module.reconciler.dispatch_paused
 }
 
-output "dispatch_control" {
-  description = "Dispatch control forwarded to the regional reconciler; null leaves dispatch ungated."
-  value       = module.reconciler.dispatch_control
-}
-
 output "dispatch_batch_size" {
   description = "Resolved per-pass batch size and, in long mode, per-execution concurrency limit."
   value       = module.reconciler.dispatch_batch_size
