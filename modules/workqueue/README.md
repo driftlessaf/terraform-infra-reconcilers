@@ -165,9 +165,16 @@ gcloud run jobs execute <workqueue-name>-req-cron --region <region>
 ```
 
 The job will:
-1. Enumerate all dead-lettered keys in the workqueue
+1. List all dead-lettered keys in the workqueue
 2. Re-queue each key that is neither queued nor in progress, with a fresh attempt counter (preserving the original priority)
 3. When the requeued key succeeds, the dead-letter entry is automatically cleaned up
+
+The job reaches the queue through its region's receiver, with `ListKeys`,
+`GetKeyState` and `Enqueue`, and holds `roles/run.invoker` on it. It has no
+access to the bucket. A job of your own that runs the command sets
+`WORKQUEUE_RECEIVER_URL` and `WORKQUEUE_NAME` to its queue's receiver and grants
+the job `roles/run.invoker` on it. It sets `WORKQUEUE_BUCKET` only for a requeue
+budget, whose ledger lives in the bucket.
 
 #### Limiting what the job requeues
 
@@ -308,6 +315,7 @@ the call to poll for backpressure.
 | Name | Type |
 | ---- | ---- |
 | [google-beta_google_project_service_identity.pubsub](https://registry.terraform.io/providers/hashicorp/google-beta/latest/docs/resources/google_project_service_identity) | resource |
+| [google_cloud_run_v2_service_iam_member.reenqueue-calls-receiver](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/cloud_run_v2_service_iam_member) | resource |
 | [google_cloud_scheduler_job.cron](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/cloud_scheduler_job) | resource |
 | [google_monitoring_alert_policy.dead_letter_queue](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/monitoring_alert_policy) | resource |
 | [google_pubsub_subscription.global-this](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/pubsub_subscription) | resource |

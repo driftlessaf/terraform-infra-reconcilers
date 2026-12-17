@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,21 +25,23 @@ import (
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	"github.com/google/go-cmp/cmp"
 	"github.com/sethvargo/go-envconfig"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"chainguard.dev/driftlessaf/workqueue"
-	"chainguard.dev/driftlessaf/workqueue/inmem"
+	"chainguard.dev/driftlessaf/workqueue/gcs"
+	"chainguard.dev/terraform-infra-reconcilers/modules/workqueue/enqueue"
 	"chainguard.dev/terraform-infra-reconcilers/modules/workqueue/requeueledger"
 )
 
 func TestDrain(t *testing.T) {
 	key := fmt.Sprintf("key-%d", rand.Int64())
 	priority := rand.Int64N(1000)
-	queue := func(opts workqueue.Options) func(*testing.T, *deadLetterQueue) {
-		return func(t *testing.T, q *deadLetterQueue) {
+	queue := func(opts workqueue.Options) func(*testing.T, *receiverQueue) {
+		return func(t *testing.T, q *receiverQueue) {
 			t.Helper()
-			if err := q.Interface.Queue(t.Context(), key, opts); err != nil {
+			if err := q.backend.Queue(t.Context(), key, opts); err != nil {
 				t.Fatalf("Queue: got = %v, want = nil", err)
 			}
 		}
@@ -46,9 +50,7 @@ func TestDrain(t *testing.T) {
 	tests := []struct {
 		name string
 		// setup puts the dead-lettered key in the state the case names.
-		setup func(*testing.T, *deadLetterQueue)
-		// wantListed is whether Enumerate lists the key as queued.
-		wantListed     bool
+		setup          func(*testing.T, *receiverQueue)
 		wantQueued     []queueCall
 		wantReenqueued int
 		wantSkipped    int
@@ -56,13 +58,12 @@ func TestDrain(t *testing.T) {
 	}{{
 		name:        "queued",
 		setup:       queue(workqueue.Options{}),
-		wantListed:  true,
 		wantSkipped: 1,
 	}, {
 		name: "in progress",
-		setup: func(t *testing.T, q *deadLetterQueue) {
+		setup: func(t *testing.T, q *receiverQueue) {
 			queue(workqueue.Options{})(t, q)
-			_, queued, _, err := q.Interface.Enumerate(t.Context())
+			_, queued, _, err := q.backend.Enumerate(t.Context())
 			if err != nil {
 				t.Fatalf("Enumerate: got = %v, want = nil", err)
 			}
@@ -80,25 +81,25 @@ func TestDrain(t *testing.T) {
 		wantSkipped: 1,
 	}, {
 		name:           "dead-lettered only",
-		setup:          func(*testing.T, *deadLetterQueue) {},
+		setup:          func(*testing.T, *receiverQueue) {},
 		wantQueued:     []queueCall{{key: key, priority: priority}},
 		wantReenqueued: 1,
 	}, {
-		name: "completed since Enumerate",
-		setup: func(_ *testing.T, q *deadLetterQueue) {
+		name: "completed since it was listed",
+		setup: func(_ *testing.T, q *receiverQueue) {
 			q.getErr = status.Errorf(codes.NotFound, "key %q not found", key)
 		},
 		wantSkipped: 1,
 	}, {
-		name: "Get fails",
-		setup: func(_ *testing.T, q *deadLetterQueue) {
+		name: "GetKeyState fails",
+		setup: func(_ *testing.T, q *receiverQueue) {
 			q.getErr = status.Error(codes.Unavailable, "unavailable")
 		},
 		wantFailed: 1,
 	}, {
-		name: "Queue fails",
-		setup: func(_ *testing.T, q *deadLetterQueue) {
-			q.queueErr = errors.New("queue failed")
+		name: "Enqueue fails",
+		setup: func(_ *testing.T, q *receiverQueue) {
+			q.enqueueErr = errors.New("enqueue failed")
 		},
 		wantQueued: []queueCall{{key: key, priority: priority}},
 		wantFailed: 1,
@@ -106,27 +107,15 @@ func TestDrain(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			q := &deadLetterQueue{
-				Interface: inmem.NewWorkQueue(10),
-				dead:      []workqueue.DeadLetteredKey{deadLetteredKey{name: key, priority: priority}},
-			}
+			q := newReceiverQueue(t, deadLetteredKey{name: key, priority: priority})
 			tc.setup(t, q)
 
-			_, queued, _, err := q.Enumerate(t.Context())
-			if err != nil {
-				t.Fatalf("Enumerate: got = %v, want = nil", err)
-			}
-			listed := slices.ContainsFunc(queued, func(k workqueue.QueuedKey) bool { return k.Name() == key })
-			if listed != tc.wantListed {
-				t.Fatalf("listed as queued: got = %v, want = %v", listed, tc.wantListed)
-			}
-
-			reenqueued, skipped, failed, err := drain(t.Context(), q, limits{})
+			reenqueued, skipped, failed, err := drain(t.Context(), q.api(), limits{})
 			if err != nil {
 				t.Fatalf("drain: got = %v, want = nil", err)
 			}
 			if !slices.Equal(q.queued, tc.wantQueued) {
-				t.Errorf("Queue calls: got = %v, want = %v", q.queued, tc.wantQueued)
+				t.Errorf("Enqueue calls: got = %v, want = %v", q.queued, tc.wantQueued)
 			}
 			if reenqueued != tc.wantReenqueued {
 				t.Errorf("reenqueued: got = %v, want = %v", reenqueued, tc.wantReenqueued)
@@ -141,15 +130,130 @@ func TestDrain(t *testing.T) {
 	}
 }
 
-func TestDrainEnumerateError(t *testing.T) {
-	want := errors.New("enumerate failed")
-	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), enumerateErr: want}
+// A redriven key is queued on the receiver with its dead letter's priority,
+// and stays listed as dead-lettered until it completes.
+func TestDrainQueuesOnReceiver(t *testing.T) {
+	key := fmt.Sprintf("key-%d", rand.Int64())
+	priority := rand.Int64N(1000)
+	q := newReceiverQueue(t, deadLetteredKey{name: key, priority: priority})
 
-	if _, _, _, err := drain(t.Context(), q, limits{}); !errors.Is(err, want) {
-		t.Errorf("drain: got = %v, want = %v", err, want)
+	if reenqueued, _, _, err := drain(t.Context(), q.api(), limits{}); err != nil || reenqueued != 1 {
+		t.Fatalf("drain: got = %d reenqueued, %v; want = 1, nil", reenqueued, err)
+	}
+	state, err := q.backend.Get(t.Context(), key)
+	if err != nil {
+		t.Fatalf("Get: got = %v, want = nil", err)
+	}
+	if state.GetStatus() != workqueue.KeyState_QUEUED || state.GetPriority() != priority {
+		t.Errorf("state: got = %v with priority %d, want = QUEUED with priority %d", state.GetStatus(), state.GetPriority(), priority)
+	}
+
+	// The next drain finds the dead letter again and leaves the queued key be.
+	q.queued = nil
+	if _, skipped, _, err := drain(t.Context(), q.api(), limits{}); err != nil || skipped != 1 {
+		t.Errorf("second drain: got = %d skipped, %v; want = 1, nil", skipped, err)
 	}
 	if len(q.queued) != 0 {
-		t.Errorf("Queue calls: got = %v, want = none", q.queued)
+		t.Errorf("Enqueue calls of the second drain: got = %v, want = none", q.queued)
+	}
+}
+
+// The cron reaches its queue only through the receiver, so it refuses to
+// start without the receiver's URL and the queue's name.
+func TestNewQueue(t *testing.T) {
+	q := newReceiverQueue(t, deadLetteredKey{name: "key"})
+	for _, tc := range []struct {
+		name        string
+		receiverURL string
+		queueName   string
+		wantErr     bool
+	}{
+		{name: "receiver", receiverURL: q.url, queueName: testQueue},
+		{name: "receiver without a name", receiverURL: q.url, wantErr: true},
+		{name: "name without a receiver", queueName: testQueue, wantErr: true},
+		{name: "neither", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, closeQueue, err := newQueue(t.Context(), tc.receiverURL, tc.queueName)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("newQueue: got = %v, want error = %v", err, tc.wantErr)
+			}
+			if tc.wantErr {
+				return
+			}
+			defer closeQueue()
+			dead, err := got.deadLetters(t.Context())
+			if err != nil || len(dead) != 1 {
+				t.Errorf("deadLetters: got = %v, %v; want the one dead letter", dead, err)
+			}
+		})
+	}
+}
+
+// Dead letters past the first page are redriven too.
+func TestDrainPagesThroughDeadLetters(t *testing.T) {
+	var dead []deadLetteredKey
+	var want []string
+	for i := range 1001 {
+		k := deadLetteredKey{name: fmt.Sprintf("key-%04d", i)}
+		dead = append(dead, k)
+		want = append(want, k.name)
+	}
+	q := newReceiverQueue(t, dead...)
+
+	if _, _, failed, err := drain(t.Context(), q.api(), limits{}); err != nil || failed != 0 {
+		t.Fatalf("drain: got = %d failed, %v; want = 0, nil", failed, err)
+	}
+	if diff := cmp.Diff(want, queuedKeys(q)); diff != "" {
+		t.Errorf("queued keys (-want +got):\n%s", diff)
+	}
+}
+
+func TestDrainListError(t *testing.T) {
+	q := newReceiverQueue(t, deadLetteredKey{name: "key"})
+	q.listErr = status.Error(codes.Unavailable, "list failed")
+
+	if _, _, _, err := drain(t.Context(), q.api(), limits{}); status.Code(err) != codes.Unavailable {
+		t.Errorf("drain: got = %v, want = %v", err, q.listErr)
+	}
+	if len(q.queued) != 0 {
+		t.Errorf("Enqueue calls: got = %v, want = none", q.queued)
+	}
+}
+
+// A receiver whose page token doesn't move fails the drain instead of
+// listing forever.
+func TestDrainStuckPageToken(t *testing.T) {
+	q := newReceiverQueue(t, deadLetteredKey{name: "key"})
+	q.stuckToken = true
+
+	if _, _, _, err := drain(t.Context(), q.api(), limits{}); err == nil {
+		t.Error("drain: got = nil, want an error")
+	}
+	if len(q.queued) != 0 {
+		t.Errorf("Enqueue calls: got = %v, want = none", q.queued)
+	}
+}
+
+// A dead letter the receiver reports no queued time for has no failed time,
+// so the policies that need one leave it alone.
+func TestDrainUntimedDeadLetter(t *testing.T) {
+	for _, policy := range []requeueledger.Policy{
+		{Cooloff: time.Hour},
+		{MaxAge: 24 * time.Hour},
+	} {
+		q := newReceiverQueue(t, deadLetteredKey{name: "key"})
+		q.untimed = true
+		lim, err := newLimits(policy, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
+		if err != nil || reenqueued != 0 || skipped != 1 || failed != 0 {
+			t.Errorf("drain with %+v: got = %d reenqueued, %d skipped, %d failed, %v; want = 0, 1, 0, nil",
+				policy, reenqueued, skipped, failed, err)
+		}
 	}
 }
 
@@ -158,72 +262,177 @@ type queueCall struct {
 	priority int64
 }
 
-// deadLetterQueue adds dead-lettered keys to the in-memory queue, which keeps
-// none. Queued and in-progress state stays with the in-memory queue, so
-// Enumerate leaves out a key waiting in a backoff while Get reports it.
-type deadLetterQueue struct {
-	workqueue.Interface
-	dead         []workqueue.DeadLetteredKey
-	enumerateErr error
-	getErr       error
-	queueErr     error
-	// crash stops the process inside Queue, before the key is queued.
-	crash  bool
-	queued []queueCall
-}
-
-// crashed is what a Queue call panics with when the queue's crash is set.
-type crashed struct{}
-
-func (q *deadLetterQueue) Enumerate(ctx context.Context) ([]workqueue.ObservedInProgressKey, []workqueue.QueuedKey, []workqueue.DeadLetteredKey, error) {
-	if q.enumerateErr != nil {
-		return nil, nil, nil, q.enumerateErr
-	}
-	wip, next, _, err := q.Interface.Enumerate(ctx)
-	return wip, next, q.dead, err
-}
-
-// Get reports a key that is neither in progress nor queued as dead-lettered
-// when it is one of q.dead, the order of lookups the storage-backed queue uses.
-func (q *deadLetterQueue) Get(ctx context.Context, key string) (*workqueue.KeyState, error) {
-	if q.getErr != nil {
-		return nil, q.getErr
-	}
-	state, err := q.Interface.Get(ctx, key)
-	if status.Code(err) != codes.NotFound {
-		return state, err
-	}
-	for _, dlk := range q.dead {
-		if dlk.Name() == key {
-			return &workqueue.KeyState{
-				Key:      key,
-				Status:   workqueue.KeyState_DEAD_LETTER,
-				Priority: dlk.Priority(),
-			}, nil
-		}
-	}
-	return nil, err
-}
-
-func (q *deadLetterQueue) Queue(_ context.Context, key string, opts workqueue.Options) error {
-	if q.crash {
-		panic(crashed{})
-	}
-	q.queued = append(q.queued, queueCall{key: key, priority: opts.Priority})
-	return q.queueErr
-}
-
+// deadLetteredKey is a dead letter a test puts in the queue's bucket.
 type deadLetteredKey struct {
 	name     string
 	priority int64
 	attempts int
-	failed   time.Time
+	// failed is when the key was dead-lettered. Zero is now.
+	failed time.Time
 }
 
-func (k deadLetteredKey) Name() string             { return k.name }
-func (k deadLetteredKey) Priority() int64          { return k.priority }
-func (k deadLetteredKey) GetFailedTime() time.Time { return k.failed }
-func (k deadLetteredKey) GetAttempts() int         { return k.attempts }
+const testQueue = "test-queue"
+
+// receiverQueue is a queue on a fake GCS server, behind a receiver that
+// serves WorkqueueService and QueueService over gRPC. The receiver's API
+// passes through it, so a test can see the Enqueue calls drain makes and make
+// a call fail.
+type receiverQueue struct {
+	workqueue.QueueServiceClient
+	workqueue.WorkqueueServiceClient
+
+	server *fakestorage.Server
+	// url is where the receiver listens.
+	url string
+	// backend is the queue as the dispatcher sees it.
+	backend workqueue.Interface
+
+	listErr error
+	// untimed drops the queued time from every key ListKeys returns.
+	untimed bool
+	// stuckToken makes ListKeys return its request's page token as the next.
+	stuckToken bool
+	getErr     error
+	enqueueErr error
+	// crash stops the process inside Enqueue, before the key is queued.
+	crash  bool
+	queued []queueCall
+}
+
+// crashed is what an Enqueue call panics with when the queue's crash is set.
+type crashed struct{}
+
+// newReceiverQueue returns a queue that holds the dead letters dead.
+func newReceiverQueue(t *testing.T, dead ...deadLetteredKey) *receiverQueue {
+	t.Helper()
+	server, err := fakestorage.NewServerWithOptions(fakestorage.Options{Scheme: "http"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Stop)
+	server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: "queue"})
+	client := server.Client()
+	t.Cleanup(func() { _ = client.Close() })
+	backend := gcs.NewWorkQueue(client.Bucket("queue"), 100, gcs.WithIdentity("test"))
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	workqueue.RegisterWorkqueueServiceServer(srv, enqueue.NewServer(backend))
+	if err := enqueue.RegisterQueueService(srv, testQueue, backend); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	url := "http://" + lis.Addr().String()
+	c, err := workqueue.NewQueueClient(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+
+	q := &receiverQueue{
+		QueueServiceClient:     c,
+		WorkqueueServiceClient: c,
+		server:                 server,
+		url:                    url,
+		backend:                backend,
+	}
+	for _, k := range dead {
+		q.deadLetter(k)
+	}
+	return q
+}
+
+func (q *receiverQueue) api() queue {
+	return queue{name: testQueue, keys: q, states: q}
+}
+
+// deadLetter writes k's dead letter to the bucket as the dispatcher does when
+// a key runs out of attempts, with the attempts and failed time k sets.
+func (q *receiverQueue) deadLetter(k deadLetteredKey) {
+	q.server.CreateObject(fakestorage.Object{
+		BucketName: "queue",
+		Name:       "dead-letter/" + k.name,
+		Created:    k.failed,
+		Metadata: map[string]string{
+			"priority": strconv.FormatInt(k.priority, 10),
+			"attempts": strconv.Itoa(k.attempts),
+		},
+	})
+}
+
+// complete deletes the dead letter of key, as completing the key does.
+func (q *receiverQueue) complete(t *testing.T, key string) {
+	t.Helper()
+	if err := q.server.Client().Bucket("queue").Object("dead-letter/" + key).Delete(t.Context()); err != nil {
+		t.Fatalf("Delete(%q): %v", key, err)
+	}
+}
+
+// failAgain runs every queued key and dead-letters it, as the dispatcher does
+// with a key whose next attempt fails for good.
+func (q *receiverQueue) failAgain(t *testing.T) {
+	t.Helper()
+	_, queued, _, err := q.backend.Enumerate(t.Context())
+	if err != nil {
+		t.Fatalf("Enumerate: %v", err)
+	}
+	for _, k := range queued {
+		owned, err := k.Start(t.Context())
+		if err != nil {
+			t.Fatalf("Start(%q): %v", k.Name(), err)
+		}
+		if err := owned.Deadletter(t.Context()); err != nil {
+			t.Fatalf("Deadletter(%q): %v", k.Name(), err)
+		}
+	}
+}
+
+func (q *receiverQueue) ListKeys(ctx context.Context, req *workqueue.ListKeysRequest, opts ...grpc.CallOption) (*workqueue.ListKeysResponse, error) {
+	if q.listErr != nil {
+		return nil, q.listErr
+	}
+	resp, err := q.QueueServiceClient.ListKeys(ctx, req, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if q.untimed {
+		for _, k := range resp.GetKeys() {
+			k.QueuedTime = 0
+		}
+	}
+	if q.stuckToken {
+		resp.NextPageToken = req.GetPageToken()
+		if resp.NextPageToken == "" {
+			resp.NextPageToken = "stuck"
+		}
+	}
+	return resp, nil
+}
+
+func (q *receiverQueue) GetKeyState(ctx context.Context, req *workqueue.GetKeyStateRequest, opts ...grpc.CallOption) (*workqueue.KeyState, error) {
+	if q.getErr != nil {
+		return nil, q.getErr
+	}
+	return q.WorkqueueServiceClient.GetKeyState(ctx, req, opts...)
+}
+
+func (q *receiverQueue) Enqueue(ctx context.Context, req *workqueue.EnqueueRequest, opts ...grpc.CallOption) (*workqueue.EnqueueResponse, error) {
+	if q.crash {
+		panic(crashed{})
+	}
+	for _, item := range req.GetItems() {
+		q.queued = append(q.queued, queueCall{key: item.GetKey(), priority: item.GetPriority()})
+	}
+	if q.enqueueErr != nil {
+		return nil, q.enqueueErr
+	}
+	return q.QueueServiceClient.Enqueue(ctx, req, opts...)
+}
 
 // TestDrainUnsetLimits is the behavior every existing user of the command
 // keeps: with no limit set, each dead letter that is neither queued nor in
@@ -249,7 +458,7 @@ func TestDrainUnsetLimits(t *testing.T) {
 	}
 
 	now := time.Now()
-	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10)}
+	q := newReceiverQueue(t)
 	var want []queueCall
 	for i, failed := range []time.Time{{}, now, now.Add(-time.Minute), now.Add(-24 * time.Hour), now.Add(-10 * 365 * 24 * time.Hour)} {
 		for _, attempts := range []int{0, 1, 5, 1000} {
@@ -259,21 +468,26 @@ func TestDrainUnsetLimits(t *testing.T) {
 				attempts: attempts,
 				failed:   failed,
 			}
-			q.dead = append(q.dead, k)
+			q.deadLetter(k)
 			want = append(want, queueCall{key: k.name, priority: k.priority})
 		}
 	}
+	// Dead letters are listed in key order.
+	slices.SortFunc(want, func(a, b queueCall) int { return strings.Compare(a.key, b.key) })
 
-	// A second drain finds the same dead letters, as it does while nothing
-	// completes them, and queues each again.
-	for range 2 {
+	// A second drain finds the same dead letters, as it does while their
+	// next attempts fail, and queues each again.
+	for i := range 2 {
+		if i > 0 {
+			q.failAgain(t)
+		}
 		q.queued = nil
-		reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
+		reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
 		if err != nil {
 			t.Fatalf("drain: got = %v, want = nil", err)
 		}
 		if diff := cmp.Diff(want, q.queued, cmp.AllowUnexported(queueCall{})); diff != "" {
-			t.Errorf("Queue calls (-want +got):\n%s", diff)
+			t.Errorf("Enqueue calls (-want +got):\n%s", diff)
 		}
 		if reenqueued != len(want) || skipped != 0 || failed != 0 {
 			t.Errorf("drain: got = %d reenqueued, %d skipped, %d failed; want = %d, 0, 0", reenqueued, skipped, failed, len(want))
@@ -287,17 +501,25 @@ func TestNewLimits(t *testing.T) {
 		name       string
 		policy     requeueledger.Policy
 		maxPerRun  int
+		noBucket   bool
 		wantLedger bool
 		wantErr    bool
 	}{
 		{name: "unset"},
+		{name: "unset without a bucket", noBucket: true},
+		{name: "filters without a bucket", policy: requeueledger.Policy{MinAttempts: 5}, maxPerRun: 50, noBucket: true},
+		{name: "budget without a bucket", policy: requeueledger.Policy{MaxRequeues: 3}, noBucket: true, wantErr: true},
 		{name: "filters only", policy: requeueledger.Policy{MinAttempts: 5, Cooloff: time.Hour, MaxAge: 24 * time.Hour}, maxPerRun: 50},
 		{name: "budget", policy: requeueledger.Policy{MaxRequeues: 3}, wantLedger: true},
 		{name: "negative budget", policy: requeueledger.Policy{MaxRequeues: -1}, wantErr: true},
 		{name: "negative per-run limit", maxPerRun: -1, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lim, err := newLimits(tc.policy, tc.maxPerRun, bucket)
+			b := bucket
+			if tc.noBucket {
+				b = nil
+			}
+			lim, err := newLimits(tc.policy, tc.maxPerRun, b)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("newLimits: got = %v, want error = %v", err, tc.wantErr)
 			}
@@ -370,7 +592,6 @@ func TestDrainLimits(t *testing.T) {
 		dead: []deadLetteredKey{
 			{name: "fresh", failed: ago(30 * time.Minute)},
 			{name: "rested", failed: ago(90 * time.Minute)},
-			{name: "untimed"},
 		},
 		wantQueued: []string{"rested"},
 	}, {
@@ -391,7 +612,6 @@ func TestDrainLimits(t *testing.T) {
 		dead: []deadLetteredKey{
 			{name: "young", failed: ago(time.Hour)},
 			{name: "old", failed: ago(25 * time.Hour)},
-			{name: "untimed"},
 		},
 		wantQueued: []string{"young"},
 	}, {
@@ -419,12 +639,9 @@ func TestDrainLimits(t *testing.T) {
 			if err != nil {
 				t.Fatalf("newLimits: got = %v, want = nil", err)
 			}
-			q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10)}
-			for _, k := range tc.dead {
-				q.dead = append(q.dead, k)
-			}
+			q := newReceiverQueue(t, tc.dead...)
 
-			reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
+			reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
 			if err != nil {
 				t.Fatalf("drain: got = %v, want = nil", err)
 			}
@@ -460,15 +677,13 @@ func TestDrainRequeuesWithinBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fake never completes a key, so every drain finds it dead-lettered
-	// and neither queued nor in progress.
-	q := &deadLetterQueue{
-		Interface: inmem.NewWorkQueue(10),
-		dead:      []workqueue.DeadLetteredKey{deadLetteredKey{name: key, attempts: 5}},
-	}
+	q := newReceiverQueue(t, deadLetteredKey{name: key, attempts: 5})
 
 	for i := range budget + 5 {
-		reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
+		// Every requeued attempt fails, so every drain finds the key
+		// dead-lettered and neither queued nor in progress.
+		q.failAgain(t)
+		reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
 		if err != nil || failed != 0 {
 			t.Fatalf("drain %d: got = %d failed, %v; want = 0, nil", i, failed, err)
 		}
@@ -481,7 +696,7 @@ func TestDrainRequeuesWithinBudget(t *testing.T) {
 		}
 	}
 	if got := len(q.queued); got != budget {
-		t.Errorf("Queue calls: got = %d, want = %d", got, budget)
+		t.Errorf("Enqueue calls: got = %d, want = %d", got, budget)
 	}
 	if got := requeues(t, l, key); got != budget {
 		t.Errorf("ledger: got = %d, want = %d", got, budget)
@@ -493,14 +708,14 @@ func TestDrainRequeuesWithinBudget(t *testing.T) {
 func TestDrainStoppedBetweenLedgerAndQueue(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		// stop makes the first drain's Queue call fail to queue the key.
-		stop func(*deadLetterQueue)
+		// stop makes the first drain's Enqueue call fail to queue the key.
+		stop func(*receiverQueue)
 	}{{
 		name: "process stops",
-		stop: func(q *deadLetterQueue) { q.crash = true },
+		stop: func(q *receiverQueue) { q.crash = true },
 	}, {
-		name: "Queue fails",
-		stop: func(q *deadLetterQueue) { q.queueErr = errors.New("queue failed") },
+		name: "Enqueue fails",
+		stop: func(q *receiverQueue) { q.enqueueErr = errors.New("enqueue failed") },
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			const budget = 2
@@ -510,10 +725,7 @@ func TestDrainStoppedBetweenLedgerAndQueue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			q := &deadLetterQueue{
-				Interface: inmem.NewWorkQueue(10),
-				dead:      []workqueue.DeadLetteredKey{deadLetteredKey{name: key, attempts: 5}},
-			}
+			q := newReceiverQueue(t, deadLetteredKey{name: key, attempts: 5})
 
 			tc.stop(q)
 			func() {
@@ -522,7 +734,7 @@ func TestDrainStoppedBetweenLedgerAndQueue(t *testing.T) {
 						panic(r)
 					}
 				}()
-				if reenqueued, _, _, _ := drain(t.Context(), q, lim); reenqueued != 0 {
+				if reenqueued, _, _, _ := drain(t.Context(), q.api(), lim); reenqueued != 0 {
 					t.Errorf("stopped drain: got = %d reenqueued, want = 0", reenqueued)
 				}
 			}()
@@ -530,9 +742,10 @@ func TestDrainStoppedBetweenLedgerAndQueue(t *testing.T) {
 				t.Fatalf("ledger after the stopped drain: got = %d, want = 1", got)
 			}
 
-			q.crash, q.queueErr, q.queued = false, nil, nil
+			q.crash, q.enqueueErr, q.queued = false, nil, nil
 			for i := range budget + 3 {
-				if _, _, failed, err := drain(t.Context(), q, lim); err != nil || failed != 0 {
+				q.failAgain(t)
+				if _, _, failed, err := drain(t.Context(), q.api(), lim); err != nil || failed != 0 {
 					t.Fatalf("drain %d: got = %d failed, %v; want = 0, nil", i, failed, err)
 				}
 			}
@@ -578,13 +791,10 @@ func TestDrainLedgerFailures(t *testing.T) {
 			l, _ := ledgerFixture(t)
 			// The other requeuer's requeue, recorded after the stale read.
 			spend(t, l, key, 1)
-			q := &deadLetterQueue{
-				Interface: inmem.NewWorkQueue(10),
-				dead:      []workqueue.DeadLetteredKey{deadLetteredKey{name: key, attempts: 5}},
-			}
+			q := newReceiverQueue(t, deadLetteredKey{name: key, attempts: 5})
 			lim := limits{policy: requeueledger.Policy{MaxRequeues: 5}, ledger: tc.ledger(l)}
 
-			reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
+			reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("drain: got = %v, want error = %v", err, tc.wantErr)
 			}
@@ -593,7 +803,7 @@ func TestDrainLedgerFailures(t *testing.T) {
 					reenqueued, skipped, failed, tc.wantSkipped, tc.wantFailed)
 			}
 			if len(q.queued) != 0 {
-				t.Errorf("Queue calls: got = %v, want = none", q.queued)
+				t.Errorf("Enqueue calls: got = %v, want = none", q.queued)
 			}
 			if got := requeues(t, l, key); got != 1 {
 				t.Errorf("ledger: got = %d, want = 1", got)
@@ -612,10 +822,10 @@ func TestDrainResetsLedgerAfterCompletion(t *testing.T) {
 	}
 	done := deadLetteredKey{name: fmt.Sprintf("done-%d", rand.Int64()), attempts: 5}
 	stuck := deadLetteredKey{name: fmt.Sprintf("stuck-%d", rand.Int64()), attempts: 5}
-	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), dead: []workqueue.DeadLetteredKey{done, stuck}}
+	q := newReceiverQueue(t, done, stuck)
 	drainOK := func() {
 		t.Helper()
-		if _, _, failed, err := drain(t.Context(), q, lim); err != nil || failed != 0 {
+		if _, _, failed, err := drain(t.Context(), q.api(), lim); err != nil || failed != 0 {
 			t.Fatalf("drain: got = %d failed, %v; want = 0, nil", failed, err)
 		}
 	}
@@ -625,11 +835,14 @@ func TestDrainResetsLedgerAfterCompletion(t *testing.T) {
 		t.Fatalf("queued keys: got = %v, want = %v", got, want)
 	}
 
-	// done completes, which deletes its dead letter. stuck stays dead-lettered.
-	q.dead, q.queued = []workqueue.DeadLetteredKey{stuck}, nil
+	// done completes, which deletes its dead letter. stuck fails again and
+	// stays dead-lettered.
+	q.failAgain(t)
+	q.complete(t, done.name)
+	q.queued = nil
 	drainOK()
 	if len(q.queued) != 0 {
-		t.Errorf("Queue calls with the budget spent: got = %v, want = none", q.queued)
+		t.Errorf("Enqueue calls with the budget spent: got = %v, want = none", q.queued)
 	}
 	if got := requeues(t, l, done.name); got != 0 {
 		t.Errorf("ledger of the completed key: got = %d, want = 0", got)
@@ -639,7 +852,7 @@ func TestDrainResetsLedgerAfterCompletion(t *testing.T) {
 	}
 
 	// done fails again later. It is requeued again; stuck is not.
-	q.dead = []workqueue.DeadLetteredKey{done, stuck}
+	q.deadLetter(done)
 	drainOK()
 	if got, want := queuedKeys(q), []string{done.name}; !slices.Equal(got, want) {
 		t.Errorf("queued keys after the reset: got = %v, want = %v", got, want)
@@ -656,15 +869,12 @@ func TestDrainSkipsKeyTooLongForLedger(t *testing.T) {
 	}
 	// The longest key the queue's own prefixes leave room for.
 	long := strings.Repeat("k", 1024-len("dead-letter/"))
-	q := &deadLetterQueue{
-		Interface: inmem.NewWorkQueue(10),
-		dead: []workqueue.DeadLetteredKey{
-			deadLetteredKey{name: long, attempts: 5},
-			deadLetteredKey{name: "short", attempts: 5},
-		},
-	}
+	q := newReceiverQueue(t,
+		deadLetteredKey{name: long, attempts: 5},
+		deadLetteredKey{name: "short", attempts: 5},
+	)
 
-	reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
+	reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
 	if err != nil {
 		t.Fatalf("drain: got = %v, want = nil", err)
 	}
@@ -703,12 +913,12 @@ func TestDrainLedgerResetFailures(t *testing.T) {
 			}
 
 			// With and without other dead letters: both paths report the reset.
-			for _, deadLetters := range [][]workqueue.DeadLetteredKey{
+			for _, deadLetters := range [][]deadLetteredKey{
 				nil,
-				{deadLetteredKey{name: dead, attempts: 5}},
+				{{name: dead, attempts: 5}},
 			} {
-				q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), dead: deadLetters}
-				reenqueued, skipped, failed, err := drain(t.Context(), q, lim)
+				q := newReceiverQueue(t, deadLetters...)
+				reenqueued, skipped, failed, err := drain(t.Context(), q.api(), lim)
 				if err != nil {
 					t.Fatalf("drain: got = %v, want = nil", err)
 				}
@@ -729,29 +939,31 @@ func TestDrainLedgerResetFailures(t *testing.T) {
 func TestDrainLogsEachDecision(t *testing.T) {
 	now := time.Now()
 	l, bucket := ledgerFixture(t)
-	spend(t, l, "spent", 2)
+	spend(t, l, "budget spent", 2)
 	spend(t, l, "once", 1)
 	lim, err := newLimits(requeueledger.Policy{MinAttempts: 5, MaxRequeues: 2, Cooloff: time.Hour}, 2, bucket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := now.Add(-24 * time.Hour)
-	q := &deadLetterQueue{Interface: inmem.NewWorkQueue(10), dead: []workqueue.DeadLetteredKey{
-		deadLetteredKey{name: "immediate", attempts: 1, failed: old},
-		deadLetteredKey{name: "spent", attempts: 5, failed: old},
+	// Dead letters are listed in key order, so the run limit is reached
+	// after "once" and before "over the run limit".
+	q := newReceiverQueue(t,
+		deadLetteredKey{name: "already queued", attempts: 5, failed: old},
+		deadLetteredKey{name: "budget spent", attempts: 5, failed: old},
 		deadLetteredKey{name: "cooling", attempts: 5, failed: now.Add(-time.Minute)},
-		deadLetteredKey{name: "queued", attempts: 5, failed: old},
 		deadLetteredKey{name: "first", attempts: 5, failed: old},
+		deadLetteredKey{name: "immediate", attempts: 1, failed: old},
 		deadLetteredKey{name: "once", attempts: 6, failed: old},
 		deadLetteredKey{name: "over the run limit", attempts: 5, failed: old},
-	}}
-	if err := q.Interface.Queue(t.Context(), "queued", workqueue.Options{}); err != nil {
+	)
+	if err := q.backend.Queue(t.Context(), "already queued", workqueue.Options{}); err != nil {
 		t.Fatal(err)
 	}
 
 	var buf bytes.Buffer
 	ctx := clog.WithLogger(t.Context(), clog.New(slog.NewJSONHandler(&buf, nil)))
-	if _, _, _, err := drain(ctx, q, lim); err != nil {
+	if _, _, _, err := drain(ctx, q.api(), lim); err != nil {
 		t.Fatalf("drain: got = %v, want = nil", err)
 	}
 
@@ -782,11 +994,11 @@ func TestDrainLogsEachDecision(t *testing.T) {
 		got = append(got, ln)
 	}
 	want := []line{
-		{Key: "immediate", Attempts: 1, Requeues: 0, Action: "skip", Reason: "attempts below minimum"},
-		{Key: "spent", Attempts: 5, Requeues: 2, Action: "skip", Reason: "requeue budget spent"},
+		{Key: "already queued", Attempts: 5, Requeues: 0, Action: "skip", Reason: "status is QUEUED"},
+		{Key: "budget spent", Attempts: 5, Requeues: 2, Action: "skip", Reason: "requeue budget spent"},
 		{Key: "cooling", Attempts: 5, Requeues: 0, Action: "skip", Reason: "cooling off"},
-		{Key: "queued", Attempts: 5, Requeues: 0, Action: "skip", Reason: "status is QUEUED"},
 		{Key: "first", Attempts: 5, Requeues: 1, Action: "requeue", Reason: "eligible"},
+		{Key: "immediate", Attempts: 1, Requeues: 0, Action: "skip", Reason: "attempts below minimum"},
 		{Key: "once", Attempts: 6, Requeues: 2, Action: "requeue", Reason: "eligible"},
 		{Key: "over the run limit", Attempts: 5, Requeues: 0, Action: "skip", Reason: "this run reached its limit of 2 keys"},
 	}
@@ -832,7 +1044,7 @@ func requeues(t *testing.T, l *requeueledger.Ledger, key string) int {
 	return entry.Requeues
 }
 
-func queuedKeys(q *deadLetterQueue) []string {
+func queuedKeys(q *receiverQueue) []string {
 	var keys []string
 	for _, call := range q.queued {
 		keys = append(keys, call.key)

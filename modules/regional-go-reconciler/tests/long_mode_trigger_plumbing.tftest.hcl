@@ -63,8 +63,11 @@ override_module {
 }
 
 override_module {
-  target  = module.receiver-service
-  outputs = {}
+  target = module.receiver-service
+  outputs = {
+    name = "fixture-rcv"
+    uris = { "us-central1" = "https://fixture-rcv.example.com" }
+  }
 }
 
 override_module {

@@ -24,15 +24,17 @@ import (
 	"google.golang.org/grpc/status"
 
 	"chainguard.dev/driftlessaf/workqueue"
-	"chainguard.dev/driftlessaf/workqueue/gcs"
 	"chainguard.dev/terraform-infra-reconcilers/modules/workqueue/requeueledger"
 	"github.com/chainguard-dev/terraform-infra-common/pkg/httpmetrics"
 )
 
 var env = envconfig.MustProcess(context.Background(), &struct {
-	Mode        string `env:"WORKQUEUE_MODE"`   // required; enforced in main()
-	Bucket      string `env:"WORKQUEUE_BUCKET"` // required; enforced in main()
-	Concurrency int    `env:"WORKQUEUE_CONCURRENCY,default=100"`
+	// ReceiverURL and Name point the command at the queue's receiver.
+	ReceiverURL string `env:"WORKQUEUE_RECEIVER_URL"`
+	Name        string `env:"WORKQUEUE_NAME"`
+	// Bucket holds the requeue ledger. The queue itself is only reached
+	// through the receiver.
+	Bucket string `env:"WORKQUEUE_BUCKET"`
 	// All unset requeues every dead letter that is neither queued nor in progress.
 	Requeue   requeueledger.Policy `env:",prefix=REENQUEUE_"`
 	MaxPerRun int                  `env:"REENQUEUE_MAX_PER_RUN"`
@@ -57,32 +59,34 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	if env.Mode == "" {
-		clog.FatalContextf(ctx, "WORKQUEUE_MODE is required")
-	}
-	if env.Bucket == "" {
-		clog.FatalContextf(ctx, "WORKQUEUE_BUCKET is required")
-	}
-
 	go httpmetrics.ServeMetrics()
 
-	if env.Mode != "gcs" {
-		clog.FatalContextf(ctx, "Unsupported mode: %q, only 'gcs' is supported", env.Mode)
+	var (
+		cl     *storage.Client
+		bucket *storage.BucketHandle
+	)
+	if env.Bucket != "" {
+		var err error
+		cl, err = storage.NewClient(ctx)
+		if err != nil {
+			clog.FatalContextf(ctx, "Failed to create storage client: %v", err)
+		}
+		defer cl.Close()
+		bucket = cl.Bucket(env.Bucket)
 	}
 
-	// Create GCS client and workqueue
-	cl, err := storage.NewClient(ctx)
-	if err != nil {
-		clog.FatalContextf(ctx, "Failed to create storage client: %v", err)
-	}
-	defer cl.Close()
-
-	lim, err := newLimits(env.Requeue, env.MaxPerRun, cl.Bucket(env.Bucket))
+	lim, err := newLimits(env.Requeue, env.MaxPerRun, bucket)
 	if err != nil {
 		clog.FatalContextf(ctx, "configure requeue limits: %v", err)
 	}
 
-	_, _, failed, err := drain(ctx, gcs.NewWorkQueue(cl.Bucket(env.Bucket), env.Concurrency), lim)
+	q, closeQueue, err := newQueue(ctx, env.ReceiverURL, env.Name)
+	if err != nil {
+		clog.FatalContextf(ctx, "configure the queue: %v", err)
+	}
+	defer closeQueue()
+
+	_, _, failed, err := drain(ctx, q, lim)
 	if err != nil {
 		clog.FatalContextf(ctx, "Failed to drain workqueue: %v", err)
 	}
@@ -91,8 +95,54 @@ func main() {
 	}
 }
 
+// newQueue connects to the queue's receiver at receiverURL. Call the
+// returned func when done with the queue.
+func newQueue(ctx context.Context, receiverURL, name string) (queue, func(), error) {
+	if receiverURL == "" || name == "" {
+		return queue{}, nil, errors.New("WORKQUEUE_RECEIVER_URL and WORKQUEUE_NAME are required")
+	}
+	c, err := workqueue.NewQueueClient(ctx, receiverURL)
+	if err != nil {
+		return queue{}, nil, fmt.Errorf("connect to the receiver: %w", err)
+	}
+	return queue{name: name, keys: c, states: c}, func() { _ = c.Close() }, nil
+}
+
+// queue is the receiver API of the queue drain redrives.
+type queue struct {
+	name   string
+	keys   workqueue.QueueServiceClient
+	states workqueue.WorkqueueServiceClient
+}
+
+// deadLetters lists every dead-lettered key.
+func (q queue) deadLetters(ctx context.Context) ([]*workqueue.KeyState, error) {
+	var keys []*workqueue.KeyState
+	req := &workqueue.ListKeysRequest{
+		Queue:    q.name,
+		States:   []workqueue.KeyState_Status{workqueue.KeyState_DEAD_LETTER},
+		PageSize: 1000,
+	}
+	for {
+		resp, err := q.keys.ListKeys(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("list dead letters: %w", err)
+		}
+		keys = append(keys, resp.GetKeys()...)
+		switch next := resp.GetNextPageToken(); next {
+		case "":
+			return keys, nil
+		case req.GetPageToken():
+			return nil, fmt.Errorf("list dead letters: page token %q repeats", next)
+		default:
+			req.PageToken = next
+		}
+	}
+}
+
 // newLimits checks the configured limits. It opens the ledger in the queue
-// bucket only for a policy that counts requeues.
+// bucket only for a policy that counts requeues, and refuses one without a
+// bucket.
 func newLimits(policy requeueledger.Policy, maxPerRun int, bucket *storage.BucketHandle) (limits, error) {
 	if err := policy.Validate(); err != nil {
 		return limits{}, err
@@ -102,6 +152,9 @@ func newLimits(policy requeueledger.Policy, maxPerRun int, bucket *storage.Bucke
 	}
 	lim := limits{policy: policy, maxPerRun: maxPerRun}
 	if policy.Budgeted() {
+		if bucket == nil {
+			return limits{}, errors.New("a requeue budget needs WORKQUEUE_BUCKET for its ledger")
+		}
 		lim.ledger = requeueledger.New(bucket)
 	}
 	return lim, nil
@@ -113,8 +166,8 @@ func newLimits(policy requeueledger.Policy, maxPerRun int, bucket *storage.Bucke
 // A dead-lettered key stays dead-lettered until it completes, so a key an
 // earlier drain queued is still listed while it retries. Queueing it again
 // would reset its attempt count, which the retry limit is checked against.
-// Get reads the three states one after another, so a key the dispatcher
-// starts between those reads can still be queued again.
+// GetKeyState reads the three states one after another, so a key the
+// dispatcher starts between those reads can still be queued again.
 //
 // Under a budget, a key's requeue is recorded in the ledger before the key is
 // queued, so a drain that stops between the two has spent the requeue without
@@ -126,7 +179,7 @@ func newLimits(policy requeueledger.Policy, maxPerRun int, bucket *storage.Bucke
 //
 // The error covers ledger and dead-letter enumeration; failed counts per-key
 // errors.
-func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued, skipped, failed int, err error) {
+func drain(ctx context.Context, q queue, lim limits) (reenqueued, skipped, failed int, err error) {
 	// The ledger is read before the dead letters. An entry read here whose key
 	// has no dead letter in the later listing belongs to a key that completed.
 	// Read the other way round, a key dead-lettered between the two reads
@@ -138,7 +191,7 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 			return 0, 0, 0, fmt.Errorf("list requeue ledger: %w", err)
 		}
 	}
-	_, _, deadLettered, err := wq.Enumerate(ctx)
+	deadLettered, err := q.deadLetters(ctx)
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -155,14 +208,15 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 	now := time.Now()
 	queued := 0
 	for _, dlk := range deadLettered {
-		key := dlk.Name()
+		key := dlk.GetKey()
+		attempts, failedTime := int(dlk.GetAttempts()), failedAt(dlk)
 		entry := spent[key]
 		// decision is the one line per key that carries an action. requeues is
 		// read when it is logged, so a requeued key shows the count that
 		// includes this requeue.
 		decision := func(action, reason string) *clog.Logger {
-			return clog.FromContext(ctx).With("key", key, "attempts", dlk.GetAttempts(), "requeues", entry.Requeues,
-				"failed_time", dlk.GetFailedTime(), "action", action, "reason", reason)
+			return clog.FromContext(ctx).With("key", key, "attempts", attempts, "requeues", entry.Requeues,
+				"failed_time", failedTime, "action", action, "reason", reason)
 		}
 		skip := func(reason string) {
 			decision("skip", reason).Infof("Skipping key %s: %s", key, reason)
@@ -177,7 +231,7 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 			skip(fmt.Sprintf("this run reached its limit of %d keys", lim.maxPerRun))
 			continue
 		}
-		if d := lim.policy.Check(dlk.GetAttempts(), dlk.GetFailedTime(), entry.Requeues, now); !d.Requeue() {
+		if d := lim.policy.Check(attempts, failedTime, entry.Requeues, now); !d.Requeue() {
 			reason := string(d.Reason)
 			if d.Reason == requeueledger.CoolingOff {
 				reason = fmt.Sprintf("%s until %s", reason, d.EligibleAt.UTC().Format(time.RFC3339))
@@ -186,9 +240,9 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 			continue
 		}
 
-		// Enumerate's queued keys cannot answer this: they leave out a key
-		// waiting in a backoff and stop at the queue's limit.
-		state, err := wq.Get(ctx, key)
+		// The listing cannot answer this: it reports a dead letter that is
+		// queued again as dead-lettered.
+		state, err := q.states.GetKeyState(ctx, &workqueue.GetKeyStateRequest{Key: key})
 		switch {
 		case status.Code(err) == codes.NotFound:
 			skip("completed since it was listed")
@@ -203,7 +257,7 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 		}
 
 		if lim.ledger != nil {
-			// Spent before Queue, and never handed back: a requeue the ledger
+			// Spent before Enqueue, and never handed back: a requeue the ledger
 			// did not record must not happen.
 			next, err := lim.ledger.Spend(ctx, key, entry)
 			switch {
@@ -221,10 +275,13 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 		}
 
 		clog.InfoContextf(ctx, "Reenqueuing key: %s (failed at: %v, attempts: %d)",
-			key, dlk.GetFailedTime(), dlk.GetAttempts())
+			key, failedTime, attempts)
 
 		queued++
-		if err := wq.Queue(ctx, key, workqueue.Options{Priority: dlk.Priority()}); err != nil {
+		if _, err := q.keys.Enqueue(ctx, &workqueue.EnqueueRequest{
+			Queue: q.name,
+			Items: []*workqueue.EnqueueItem{{Key: key, Priority: dlk.GetPriority()}},
+		}); err != nil {
 			fail("reenqueue", err)
 			continue
 		}
@@ -237,15 +294,25 @@ func drain(ctx context.Context, wq workqueue.Interface, lim limits) (reenqueued,
 	return reenqueued, skipped, failed, nil
 }
 
+// failedAt is when dlk was dead-lettered, or zero when the receiver doesn't
+// say. A dead letter's queued time is when its dead-letter entry was written,
+// so the cooloff and max-age clocks start then.
+func failedAt(dlk *workqueue.KeyState) time.Time {
+	if dlk.GetQueuedTime() == 0 {
+		return time.Time{}
+	}
+	return time.Unix(dlk.GetQueuedTime(), 0)
+}
+
 // resetCompleted deletes the ledger entries in spent whose key has no dead
 // letter, and returns how many deletes failed.
-func resetCompleted(ctx context.Context, l ledger, spent map[string]requeueledger.Entry, deadLettered []workqueue.DeadLetteredKey) (failed int) {
+func resetCompleted(ctx context.Context, l ledger, spent map[string]requeueledger.Entry, deadLettered []*workqueue.KeyState) (failed int) {
 	if len(spent) == 0 {
 		return 0
 	}
 	dead := make(map[string]struct{}, len(deadLettered))
 	for _, dlk := range deadLettered {
-		dead[dlk.Name()] = struct{}{}
+		dead[dlk.GetKey()] = struct{}{}
 	}
 	for _, key := range slices.Sorted(maps.Keys(spent)) {
 		if _, ok := dead[key]; ok {

@@ -21,27 +21,28 @@ resource "google_service_account" "reenqueue" {
   description  = "The identity as which the workqueue reenqueue job runs for the ${local.name} workqueue."
 }
 
-// Authorize the reenqueue service account to read/write the bucket (for Enumerate and Queue)
-resource "google_storage_bucket_iam_member" "reenqueue-bucket-access" {
+// The job lists and redrives dead letters through the receiver in its region.
+resource "google_cloud_run_v2_service_iam_member" "reenqueue-calls-receiver" {
   count = local.workqueue_enabled ? 1 : 0
 
-  bucket = google_storage_bucket.global-workqueue[0].name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.reenqueue[0].email}"
+  project  = local.project_id
+  location = local.reenqueue_region
+  name     = module.receiver-service[0].name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.reenqueue[0].email}"
 }
 
 locals {
   reenqueue_env = {
-    "WORKQUEUE_MODE"        = "gcs"
-    "WORKQUEUE_BUCKET"      = local.workqueue_enabled ? google_storage_bucket.global-workqueue[0].name : null
-    "WORKQUEUE_CONCURRENCY" = local.concurrent_work
+    "WORKQUEUE_RECEIVER_URL" = local.workqueue_enabled ? module.receiver-service[0].uris[local.reenqueue_region] : null
+    "WORKQUEUE_NAME"         = local.name
   }
 }
 
 // The reenqueue cron job (paused by default, for manual invocation)
 module "reenqueue" {
   count  = local.workqueue_enabled ? 1 : 0
-  source = "chainguard-dev/common/infra//modules/cron"
+  source = "../../../../public/terraform-infra-common/modules/cron"
 
   project_id         = local.project_id
   observability_role = var.observability_role
@@ -98,5 +99,4 @@ module "reenqueue" {
 
   resource_manager_tags = var.resource_manager_tags
   project_number        = var.project_number
-  version               = "1.125.1"
 }

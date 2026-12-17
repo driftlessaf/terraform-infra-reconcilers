@@ -68,3 +68,40 @@ run "receiver_serves_the_queue_by_name" {
     error_message = "the output must map each region to the receiver service's URI"
   }
 }
+
+run "reenqueue_reaches_the_queue_through_the_receiver" {
+  command = plan
+
+  override_resource {
+    target          = module.receiver-service[0].module.this.google_cloud_run_v2_service.this["us-central1"]
+    override_during = plan
+    values = {
+      uri = "https://fixture-rcv.run.app"
+    }
+  }
+  override_resource {
+    target          = google_service_account.reenqueue[0]
+    override_during = plan
+    values          = { email = "reenqueue@fixture-project.iam.gserviceaccount.com" }
+  }
+
+  assert {
+    condition = (
+      local.reenqueue_env["WORKQUEUE_RECEIVER_URL"] == "https://fixture-rcv.run.app" &&
+      local.reenqueue_env["WORKQUEUE_NAME"] == "fixture"
+    )
+    error_message = "the reenqueue job must be pointed at its region's receiver and the queue's name"
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_service_iam_member.reenqueue-calls-receiver[0].location == "us-central1" &&
+      google_cloud_run_v2_service_iam_member.reenqueue-calls-receiver[0].role == "roles/run.invoker" &&
+      google_cloud_run_v2_service_iam_member.reenqueue-calls-receiver[0].member == "serviceAccount:reenqueue@fixture-project.iam.gserviceaccount.com"
+    )
+    error_message = "the reenqueue job must be allowed to call the receiver"
+  }
+  assert {
+    condition     = !contains(keys(local.reenqueue_env), "WORKQUEUE_BUCKET")
+    error_message = "the reenqueue job reaches its queue only through the receiver, never the bucket"
+  }
+}
