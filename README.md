@@ -25,3 +25,16 @@ The workqueue receives keys and stores them in Cloud Storage. Dispatchers claim 
 The standalone `workqueue` module requires `scope = "global"` and stores queue data in a multi-regional Cloud Storage bucket. Set `multi_regional_location` to `US`, `EU`, or `ASIA` as appropriate for the deployment.
 
 See the [coding agent guidance](./AGENTS.md) and [module catalog](./MODULES.md) before adding a reconciler or changing queue behavior.
+
+## Breaking change: dispatch-control inputs removed
+
+The migration-only GCS `dispatch_control` inputs, related outputs, and
+`modules/workqueue/dispatchcontrol` Go package have been removed. Remove these
+arguments, output references, and package imports from callers. Existing control
+records and queue data are preserved.
+
+Use the scheduler pause settings supported by your module, such as
+`dispatch_paused` on [`github-metareconciler`](./modules/github-metareconciler/).
+Confirm that both automatic dispatch and dead-letter reenqueue are paused.
+Scheduler pauses allow already-running executions and manual invocations to
+continue, so coordinate those separately before capturing or replaying a queue.
