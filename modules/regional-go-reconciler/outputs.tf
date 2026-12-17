@@ -106,3 +106,32 @@ output "reconciler_invocation_grants" {
   description = "In long mode, the run.invoker binding on the reconciler Cloud Run Job, keyed by region: its invoker service account plus reconciler_invokers. Empty in short mode."
   value       = var.mode == "long" ? module.reconciler-job[0].invocation_grants : {}
 }
+
+output "vpc_egress" {
+  description = "Per region, the VPC egress setting and network tags of each Cloud Run resource this module runs, read from the planned resources: the reconciler (the service in short mode, the job in long mode), the workqueue dispatcher service (null unless short mode with one shard) and the receiver (null when sharded)."
+  value = {
+    reconciler = var.mode == "short" ? {
+      for region, policy in coalesce(module.reconciler[0].access_policy, {}) : region => {
+        egress       = policy.egress
+        network_tags = try(module.reconciler[0].network_tags[region], null)
+      }
+      } : {
+      for region, policy in coalesce(module.reconciler-job[0].execution_policy, {}) : region => {
+        egress       = policy.egress
+        network_tags = try(module.reconciler-job[0].network_tags[region], null)
+      }
+    }
+    dispatcher = local.dispatcher_service_enabled ? {
+      for region, policy in coalesce(module.dispatcher-service[0].access_policy, {}) : region => {
+        egress       = policy.egress
+        network_tags = try(module.dispatcher-service[0].network_tags[region], null)
+      }
+    } : null
+    receiver = local.workqueue_enabled ? {
+      for region, policy in coalesce(module.receiver-service[0].access_policy, {}) : region => {
+        egress       = policy.egress
+        network_tags = try(module.receiver-service[0].network_tags[region], null)
+      }
+    } : null
+  }
+}

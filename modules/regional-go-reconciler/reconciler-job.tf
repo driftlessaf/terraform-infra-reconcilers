@@ -62,6 +62,7 @@ module "reconciler-job" {
   product            = var.product
   egress             = var.egress
   regional-connector = var.regional-connector
+  network_tags       = var.network_tags
 
   # Long-mode reconciler also runs as the shared var.service_account; defer its
   # observability grants to the caller when it opts in, same as the short-mode

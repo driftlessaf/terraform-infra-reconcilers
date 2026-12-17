@@ -35,6 +35,7 @@ module "dispatcher-service" {
   scaling = local.dispatcher_scaling
 
   regional-connector = var.regional-connector
+  network_tags       = local.dispatcher_network_tags
 
   deletion_protection = local.deletion_protection
 

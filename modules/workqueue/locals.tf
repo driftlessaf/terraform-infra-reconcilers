@@ -86,6 +86,11 @@ locals {
   // the dispatcher as their own service account override this.
   dispatcher_sa_email = google_service_account.dispatcher[0].email
 
+  // dispatcher_network_tags are the network tags on the dispatcher service's
+  // direct VPC egress. The standalone dispatcher runs as its own account and
+  // is untagged. Modules that run it as a tagged account override this.
+  dispatcher_network_tags = null
+
   // dedicated_dispatcher_sa controls whether the dispatcher gets its own
   // service account. Modules that run the dispatcher as their own account
   // turn it off.

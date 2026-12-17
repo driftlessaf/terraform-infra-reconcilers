@@ -37,6 +37,7 @@ module "reconciler" {
   ingress            = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   egress             = var.egress
   regional-connector = var.regional-connector
+  network_tags       = var.network_tags
 
   deletion_protection = var.deletion_protection
 

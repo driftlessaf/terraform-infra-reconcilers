@@ -217,6 +217,28 @@ EOD
   default     = "ALL_TRAFFIC"
 }
 
+variable "network_tags" {
+  type        = list(string)
+  description = <<EOD
+Optional network tags on the direct VPC egress of everything that runs as
+service_account: the reconciler service and the dispatcher service in short
+mode, and the reconciler job in long mode. Egress VPC firewall rules can target
+the reconciler by these tags. The receiver runs as its own account and stays
+untagged. Regions in regional-connector do not carry them. Null leaves every
+service untagged.
+
+Refused at plan when shards > 1: the sharded workqueue's dispatchers do not
+take tags, and a partly tagged reconciler would leave them outside a firewall
+rule on the tags while the rule looked applied. Refusing fails closed.
+EOD
+  default     = null
+
+  validation {
+    condition     = var.network_tags == null || var.shards == 1
+    error_message = "network_tags is not supported with shards > 1: the sharded workqueue's dispatchers would run untagged."
+  }
+}
+
 variable "regional-connector" {
   type        = map(string)
   description = <<EOD

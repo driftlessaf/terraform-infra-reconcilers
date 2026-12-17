@@ -98,8 +98,11 @@ locals {
 
   // The dispatcher runs as var.service_account in both modes, so it needs no
   // account of its own.
-  dedicated_dispatcher_sa   = false
-  dispatcher_sa_email       = var.service_account
+  dedicated_dispatcher_sa = false
+  dispatcher_sa_email     = var.service_account
+  // The dispatcher runs as var.service_account, so it carries that account's
+  // network tags.
+  dispatcher_network_tags   = var.network_tags
   additional_bucket_members = ["serviceAccount:${var.service_account}"]
   dlq_operator_members      = var.dlq_operators
   queue_reader_members      = var.queue_readers
