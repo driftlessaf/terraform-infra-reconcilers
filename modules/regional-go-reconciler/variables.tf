@@ -224,18 +224,25 @@ Optional network tags on the direct VPC egress of the reconciler service and
 the dispatcher service in short mode, and the reconciler job in long mode. The
 dispatcher keeps them when dedicated_dispatcher_service_account gives it its
 own account. Egress VPC firewall rules can target the reconciler by these tags.
-The receiver runs as its own account and stays untagged. Regions in
-regional-connector do not carry them. Null leaves every service untagged.
+The receiver runs as its own account and stays untagged. Null leaves every
+service untagged.
 
-Refused at plan when shards > 1: the sharded workqueue's dispatchers do not
-take tags, and a partly tagged reconciler would leave them outside a firewall
-rule on the tags while the rule looked applied. Refusing fails closed.
+Refused at plan when shards > 1 or regional-connector names any region: the
+sharded workqueue's dispatchers do not take tags, and a connector region
+egresses through the connector's VMs, which do not carry them. A partly
+tagged reconciler would leave that traffic outside a firewall rule on the tags
+while the rule looked applied. Refusing fails closed.
 EOD
   default     = null
 
   validation {
     condition     = var.network_tags == null || var.shards == 1
     error_message = "network_tags is not supported with shards > 1: the sharded workqueue's dispatchers would run untagged."
+  }
+
+  validation {
+    condition     = var.network_tags == null || length(var.regional-connector) == 0
+    error_message = "network_tags is not supported with regional-connector: a connector region's traffic leaves through the connector's VMs, which do not carry the tags."
   }
 }
 

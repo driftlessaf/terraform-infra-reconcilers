@@ -193,3 +193,20 @@ run "sharded_workqueue_refuses_tags" {
     var.network_tags,
   ]
 }
+
+# A connector region egresses through the connector's VMs, which carry no tags,
+# so a firewall rule on the tags would miss it.
+run "connector_refuses_tags" {
+  command = plan
+
+  variables {
+    network_tags = ["fixture-egress"]
+    regional-connector = {
+      "us-central1" = "projects/host-project/locations/us-central1/connectors/cr-egress-us-central1"
+    }
+  }
+
+  expect_failures = [
+    var.network_tags,
+  ]
+}
