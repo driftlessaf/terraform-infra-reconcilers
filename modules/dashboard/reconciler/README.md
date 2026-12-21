@@ -146,6 +146,7 @@ No resources.
 | <a name="input_shards"></a> [shards](#input\_shards) | Number of workqueue shards. When > 1, dashboard shows per-shard metrics. | `number` | `1` | no |
 | <a name="input_workqueue_latency_titles"></a> [workqueue\_latency\_titles](#input\_workqueue\_latency\_titles) | Optional titles for the workqueue processing and scheduled-wait latency charts. | <pre>object({<br/>    process = optional(string, "Work processing latency (p99)")<br/>    wait    = optional(string, "Work wait times (p99 by priority)")<br/>  })</pre> | `{}` | no |
 | <a name="input_workqueue_name"></a> [workqueue\_name](#input\_workqueue\_name) | The name of the workqueue (defaults to name-wq) | `string` | `""` | no |
+| <a name="input_workqueue_time_to_drain"></a> [workqueue\_time\_to\_drain](#input\_workqueue\_time\_to\_drain) | Add a workqueue chart estimating the hours until the queued backlog drains, by priority class. Off by default: a dashboard already at Cloud Monitoring's 50-widget limit cannot take another tile. | `bool` | `false` | no |
 
 ## Outputs
 

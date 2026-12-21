@@ -54,6 +54,12 @@ variable "workqueue_latency_titles" {
 }
 
 // Section visibility
+variable "workqueue_time_to_drain" {
+  description = "Add a workqueue chart estimating the hours until the queued backlog drains, by priority class. Off by default: a dashboard already at Cloud Monitoring's 50-widget limit cannot take another tile."
+  type        = bool
+  default     = false
+}
+
 variable "sections" {
   description = "Configure visibility of optional dashboard sections"
   type = object({

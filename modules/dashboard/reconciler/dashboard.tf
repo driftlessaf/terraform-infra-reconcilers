@@ -56,6 +56,7 @@ module "workqueue-state" {
   concurrent_work = var.concurrent_work
   shards          = var.shards
   latency_titles  = var.workqueue_latency_titles
+  time_to_drain   = var.workqueue_time_to_drain
   filter          = []
   collapsed       = false
 }
