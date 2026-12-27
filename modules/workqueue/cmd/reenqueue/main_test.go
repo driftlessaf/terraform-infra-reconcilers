@@ -199,7 +199,7 @@ func TestDrainPagesThroughDeadLetters(t *testing.T) {
 		dead = append(dead, k)
 		want = append(want, k.name)
 	}
-	q := newReceiverQueue(t, dead...)
+	q := newReceiverQueueIn(t, t.TempDir(), dead...)
 
 	if _, _, failed, err := drain(t.Context(), q.api(), limits{}); err != nil || failed != 0 {
 		t.Fatalf("drain: got = %d failed, %v; want = 0, nil", failed, err)
@@ -305,7 +305,16 @@ type crashed struct{}
 // newReceiverQueue returns a queue that holds the dead letters dead.
 func newReceiverQueue(t *testing.T, dead ...deadLetteredKey) *receiverQueue {
 	t.Helper()
-	server, err := fakestorage.NewServerWithOptions(fakestorage.Options{Scheme: "http"})
+	return newReceiverQueueIn(t, "", dead...)
+}
+
+// newReceiverQueueIn is newReceiverQueue with the bucket kept in files under
+// dir, or in memory if dir is empty. The in-memory store searches every object
+// on each call, so a queue of a thousand keys is faster in files. A file name
+// is too short for the longest keys.
+func newReceiverQueueIn(t *testing.T, dir string, dead ...deadLetteredKey) *receiverQueue {
+	t.Helper()
+	server, err := fakestorage.NewServerWithOptions(fakestorage.Options{Scheme: "http", StorageRoot: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
